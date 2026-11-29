@@ -28,7 +28,7 @@ acceptance letters they cite.
    `src/error.rs`: pools behind forward-only atomic cursors, the retry/429/404 rules, the SSE codec,
    the failure taxonomy. The correction is recorded in-code at `transport.rs:593` (keyless headers
    were first hard-coded to "no header" for every keyless credential).
-3. **C3 (done) — rows, clients, registry.** `src/clients.rs` (29 rows), `src/client.rs` (the
+3. **C3 (done) — rows, clients, registry.** `src/clients.rs` (30 rows), `src/client.rs` (the
    declarative client + `Behavior`), `src/registry.rs` (ordered, validated, process-wide). Pinned by
    the acceptance letters in `tests/registry.rs:3-16` (A4 pool order, A5 drain + discoverability,
    A6 labels, A7 catalog reconciliation, A8 the whole table, A9 shapes + refusals).
@@ -60,7 +60,7 @@ acceptance letters they cite.
    buffer (S3, `runtime/endpoint/provider/private/stats/stats-buffer.ts`). Nothing else in the crate
    is a placeholder. **Do not read item 8 against item 7:** hosting *the provider itself* on Daytona (a
    `start:daytona` sandbox) has nothing to do with the `daytona/qwen3.8-27b` **row**, whose upstream base
-   URL only exists after a GPU-sandbox boot — the row stays unported and `/models` answers 15 rows.
+   URL only exists after a GPU-sandbox boot — the row stays unported and `/models` answers 16 rows.
 9. **Open parity decisions** a later stage has to settle, not implement blind: whether a drained row
    should drop its credential header (the drain markers in `tests/clients.rs:1242` and
    `tests/registry.rs:1052`), and whether JSON-only `/stats` is the target shape or a stopgap.
@@ -663,10 +663,10 @@ quietly re-litigate.
 whose upstream cannot exist until a sandbox boots, and its endpoint is a sandbox handle rather than a
 vault entry (`daytona_api_endpoints/STANDARD` is a placeholder URL). The TypeScript keeps it registered
 at `packages/agentic/provider/src/registry.ts:68` and pins it discoverable at
-`model-class.test.ts:311-315`. Consequence: `/models` answers 15 rows — the TypeScript's 12 minus
-Daytona plus the four Vultr rows this table enables (`model-class.test.ts:278`) — and a caller routing
-`daytona/qwen3.8-27b` gets this port's 404. Porting
-it means porting the sandbox substrate — a separate module row in `lib.rs`, not a new `ClientSpec`.
+`model-class.test.ts:311-315`. Consequence: `/models` answers 16 rows — the TypeScript's 12 minus
+Daytona plus the four Vultr rows this table enables (`model-class.test.ts:278`) and the free Token
+Router row it adds — and a caller routing `daytona/qwen3.8-27b` gets this port's 404. Porting it
+means porting the sandbox substrate — a separate module row in `lib.rs`, not a new `ClientSpec`.
 
 **S2 Lightning.** Four clients, unregistered in TypeScript (`registry.ts`: the offering is disabled,
 so every `lightning/*` routing key resolves to nothing). Omitting them **is** parity, and the adapter
@@ -792,7 +792,7 @@ fail-fast gate, the `/health` body, the `ANY` refusals and the preflight `204` a
 assertions about a hand-built `Next`. Still not covered, and stated so nobody over-reads these figures: no live upstream, no run inside the `typecrate-services` binary (the route-file half is still pinned by literals
 and by services' own tests), no `POST /apps` / `PUT /apps/provider` to a live v2 Modal box or Daytona
 sandbox, no Daytona or Lightning **rows** (they are absent, not exercised), no HTML dashboard, no stats
-persistence, and not all 29 rows exercised individually. The npm verbs are covered separately, by
+persistence, and not all 30 rows exercised individually. The npm verbs are covered separately, by
 `yarn vitest run packages/typecrate/provider/scripts` — 101 tests with every side effect injected, so
 they need neither network nor cargo.
 

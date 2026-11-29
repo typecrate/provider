@@ -1,0 +1,19 @@
+{
+    "id": "token-router/ds4-free",
+    "provider": "Token Router",
+    "model": "deepseek/deepseek-v4.1-flash-1017-free",
+    "vault": {
+        "vendor": "token_router",
+        "credential_slot": "token_router_api_keys",
+        "endpoint_slot": "token_router_api_endpoints"
+    },
+    "behavior": "chat-plain",
+    "pricing": {
+        "input": 0,
+        "cache_read": 0,
+        "output": 0
+    },
+    "enabled": true,
+    "reasoning_effort": "high",
+    "context_length": 262144
+}

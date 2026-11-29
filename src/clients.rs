@@ -34,10 +34,12 @@
 //! DEVIATION (deliberate): the TypeScript's `privateClients` is in registration
 //! order. This table is alphabetical by id.
 //!
-//! ## The two rows this table does not carry, and why
+//! ## The two rows this table does not carry, and the one it adds
 //!
 //! DEVIATION (deliberate, recorded). The TypeScript registers thirty clients; this
-//! table carries twenty-nine:
+//! table carries thirty of its own - the twenty-nine ported rows plus
+//! `token-router/ds4-free` (the free DeepSeek tier, a Token Router upstream with no
+//! TypeScript client), minus the two families below:
 //!
 //!   1. `daytona/qwen3.8-27b` (`daytona/daytona-qwen3-8.ts`, index 6) is OMITTED. Its
 //!      base URL does not exist until a GPU sandbox has booted - the TypeScript's own
@@ -46,8 +48,8 @@
 //!      comes from a sandbox handle rather than a vault entry
 //!      (`daytona_api_endpoints/STANDARD` is a placeholder URL). A row built from the
 //!      vault artifact today would therefore advertise a relayout that cannot answer a
-//!      request, and `A7`'s catalog reconciliation is stated against the twenty-nine
-//!      rows whose upstreams are configured. Porting it means porting the sandbox
+//!      request, and `A7`'s catalog reconciliation is stated against the thirty rows
+//!      whose upstreams are configured. Porting it means porting the sandbox
 //!      handle source, which is a separate substrate.
 //!   2. The four `lightning/*` clients are omitted because the TypeScript does not
 //!      register them either (`registry.ts`: "The Lightning offering is DISABLED ...
@@ -55,8 +57,8 @@
 //!      translation adapter is likewise not ported here: it has no registered consumer
 //!      today, and inventing a row for it would change the discoverable set.
 //!
-//! Both omissions are listed in `tests/registry.rs` as an explicit expected-diff against
-//! the TypeScript, so the gap is asserted rather than remembered.
+//! Both omissions, and the row this table adds, are listed in `tests/registry.rs` as an
+//! explicit expected-diff against the TypeScript, so the gap is asserted rather than remembered.
 //!
 //! The registry refuses a row - with a problem list, not a panic - if a vault
 //! vendor or slot is missing, a pool is empty, a price is not a usable money

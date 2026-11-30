@@ -1,0 +1,19 @@
+{
+    "id": "vultr/qfn-free",
+    "provider": "Vultr",
+    "model": "qwen3.8-flash-next:free",
+    "vault": {
+        "vendor": "vultr",
+        "credential_slot": "vultr_api_keys",
+        "endpoint_slot": "vultr_api_endpoints"
+    },
+    "behavior": "chat-plain",
+    "pricing": {
+        "input": 0,
+        "cache_read": 0,
+        "output": 0
+    },
+    "enabled": true,
+    "reasoning_effort": "high",
+    "context_length": 262144
+}

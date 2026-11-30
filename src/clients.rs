@@ -36,8 +36,8 @@
 //!
 //! ## The two rows this table does not carry, and the one it adds
 //!
-//! DEVIATION (deliberate, recorded). The TypeScript registers thirty-one clients;
-//! this table carries thirty-one of its own - the TypeScript's thirty-one minus
+//! DEVIATION (deliberate, recorded). The TypeScript registers thirty-two clients;
+//! this table carries thirty-two of its own - the TypeScript's thirty-two minus
 //! `daytona/qwen3.8-27b`, plus `token-router/ds4-free` (the free DeepSeek tier, a
 //! Token Router upstream with no TypeScript client). The two families this table
 //! does not carry are:
@@ -49,7 +49,7 @@
 //!      comes from a sandbox handle rather than a vault entry
 //!      (`daytona_api_endpoints/STANDARD` is a placeholder URL). A row built from the
 //!      vault artifact today would therefore advertise a relayout that cannot answer a
-//!      request, and `A7`'s catalog reconciliation is stated against the thirty-one rows
+//!      request, and `A7`'s catalog reconciliation is stated against the thirty-two rows
 //!      whose upstreams are configured. Porting it means porting the sandbox
 //!      handle source, which is a separate substrate.
 //!   2. The four `lightning/*` clients are omitted because the TypeScript does not

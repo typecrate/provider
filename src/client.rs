@@ -10,11 +10,11 @@
 //!
 //! ## WHY A ROW INSTEAD OF A CLASS
 //!
-//! The TypeScript expresses the served model set as thirty subclasses, each
+//! The TypeScript expresses the served model set as thirty-one subclasses, each
 //! overriding a handful of fields (`model`, `id`, `provider`, `enabled`,
 //! `inputCost`...) and, when the provider needs it, `create()` and
 //! `switchBaseUrl()`. That works, but it scatters the actual variation over
-//! thirty files, and the interesting differences - "inject `vendor: 'pareto'`",
+//! thirty-one files, and the interesting differences - "inject `vendor: 'pareto'`",
 //! "default `reasoning_effort` to `max`", "rewrite `max_tokens` to 32768",
 //! "rotate credentials, returning the key that just failed" - are hidden inside
 //! method bodies that only differ in one line.

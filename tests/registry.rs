@@ -8,9 +8,9 @@
 //!     subset with the artifact;
 //!   * A6 - `i` (a hostile relay label blocks the build and is never echoed), with the real
 //!     artifact labels in `f` and the allow-list itself pinned in `tests/clients.rs`;
-//!   * A7 - `a` and `c` (alphabetical id order, the 16 discoverable ids, the 14 hidden ids, and the
+//!   * A7 - `a` and `c` (alphabetical id order, the 17 discoverable ids, the 14 hidden ids, and the
 //!     one model the table omits);
-//!   * A8 - `b`, which projects every field of all 30 rows: that projection IS the row recipe
+//!   * A8 - `b`, which projects every field of all 31 rows: that projection IS the row recipe
 //!     the next task builds on;
 //!   * A9 - `g`, `h`, `j`, `k`, `l`, `m`: the public shapes, and the fact that a refused build
 //!     is a named problem list rather than a coercion.
@@ -227,12 +227,12 @@ fn artifact_labels(vault: &VaultConfig, vendor: &str, slot: &str) -> Vec<String>
 // A7 / A8: the table
 // ---------------------------------------------------------------------------
 
-/// The 30 routing ids, sorted alphabetically by `id` - a deliberate deviation from the
+/// The 31 routing ids, sorted alphabetically by `id` - a deliberate deviation from the
 /// TypeScript's `privateClients` registration order, because `config/provider/**/*.json` carries no
 /// `order` field and file names are free-form. The single omission is `daytona/qwen3.8-27b`; the
 /// one row with no TypeScript counterpart is `token-router/ds4-free`.
 #[test]
-fn a_the_table_carries_thirty_rows_sorted_by_id() {
+fn a_the_table_carries_thirty_one_rows_sorted_by_id() {
     let ids: Vec<&str> = clients::CLIENTS.iter().map(|row| row.id).collect();
 
     assert_eq!(
@@ -265,11 +265,12 @@ fn a_the_table_carries_thirty_rows_sorted_by_id() {
             "token-router/glm-5.3-flash",
             "token-router/sol",
             "vultr/ds4-flash",
+            "vultr/ds4free",
             "vultr/glm-5.3",
             "vultr/glm-5.3-flash",
             "vultr/mimo-2-6",
         ],
-        "thirty rows, sorted by id, and the TypeScript's thirty minus daytona plus token-router/ds4-free"
+        "thirty-one rows, sorted by id, and the TypeScript's thirty-one minus daytona plus token-router/ds4-free"
     );
 
     assert_eq!(
@@ -626,6 +627,19 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             false,
         ),
         row(
+            "vultr/ds4free",
+            "Vultr",
+            "deepseek-v4.1-flash-1017:free",
+            "vultr",
+            Some("vultr_api_keys"),
+            "vultr_api_endpoints",
+            "plain",
+            (0.0, 0.0, 0.0),
+            true,
+            Some("high"),
+            false,
+        ),
+        row(
             "merge/ds4-flash",
             "Merge",
             "deepseek/deepseek-v4.1-flash-1017",
@@ -833,8 +847,9 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             .filter(|row| row.pricing != Pricing::free())
             .count(),
         24,
-        "six rows price at zero (the nvidia family and merge/kimi-k2-6, whose rates the TypeScript \
-         leaves at zero, and the free Token Router row), and 24 carry the documented ones"
+        "seven rows price at zero (the nvidia family and merge/kimi-k2-6, whose rates the TypeScript \
+         leaves at zero, and the two free rows token-router/ds4-free and vultr/ds4free), and 24 \
+         carry the documented ones"
     );
 }
 
@@ -853,7 +868,7 @@ fn c_the_live_artifact_builds_every_row_and_the_discoverable_subset_matches_the_
     };
     let registry = Registry::try_new(&vault).unwrap_or_else(|error| panic!("{error}"));
 
-    assert_eq!(registry.clients().len(), 30);
+    assert_eq!(registry.clients().len(), 31);
     assert_eq!(
         registry
             .clients()
@@ -867,7 +882,7 @@ fn c_the_live_artifact_builds_every_row_and_the_discoverable_subset_matches_the_
         "the vault supplies pools and must not touch the order"
     );
 
-    // The catalog's projection after enabling the four Vultr rows, now in the table's
+    // The catalog's projection after enabling the five Vultr rows, now in the table's
     // alphabetical-by-id order.
     assert_eq!(
         registry.discoverable_ids(),
@@ -885,11 +900,12 @@ fn c_the_live_artifact_builds_every_row_and_the_discoverable_subset_matches_the_
             "token-router/glm-5.3-flash",
             "token-router/sol",
             "vultr/ds4-flash",
+            "vultr/ds4free",
             "vultr/glm-5.3",
             "vultr/glm-5.3-flash",
             "vultr/mimo-2-6",
         ],
-        "A7: sixteen discoverable rows, in alphabetical id order"
+        "A7: seventeen discoverable rows, in alphabetical id order"
     );
 
     // The other half of the same fact: fourteen rows are not in the catalog, and their order is
@@ -1615,8 +1631,8 @@ fn m_the_process_registry_installs_once_and_aggregates_every_row_ledger() {
     let kept = Registry::initialize_process(&conflicting)
         .unwrap_or_else(|error| panic!("a second install returns the first: {error}"));
     assert!(std::ptr::eq(installed, kept), "no rebuild, no reset");
-    assert_eq!(installed.clients().len(), 30);
-    assert_eq!(installed.discoverable_ids().len(), 16);
+    assert_eq!(installed.clients().len(), 31);
+    assert_eq!(installed.discoverable_ids().len(), 17);
 
     // The roll-up: `aggregate()` is the field-by-field sum of the row ledgers, and cost is
     // deliberately NOT part of it (each row prices its own tokens at its own rates).

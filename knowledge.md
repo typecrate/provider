@@ -28,7 +28,7 @@ acceptance letters they cite.
    `src/error.rs`: pools behind forward-only atomic cursors, the retry/429/404 rules, the SSE codec,
    the failure taxonomy. The correction is recorded in-code at `transport.rs:593` (keyless headers
    were first hard-coded to "no header" for every keyless credential).
-3. **C3 (done) — rows, clients, registry.** `src/clients.rs` (30 rows), `src/client.rs` (the
+3. **C3 (done) — rows, clients, registry.** `src/clients.rs` (31 rows), `src/client.rs` (the
    declarative client + `Behavior`), `src/registry.rs` (ordered, validated, process-wide). Pinned by
    the acceptance letters in `tests/registry.rs:3-16` (A4 pool order, A5 drain + discoverability,
    A6 labels, A7 catalog reconciliation, A8 the whole table, A9 shapes + refusals).
@@ -792,7 +792,7 @@ fail-fast gate, the `/health` body, the `ANY` refusals and the preflight `204` a
 assertions about a hand-built `Next`. Still not covered, and stated so nobody over-reads these figures: no live upstream, no run inside the `typecrate-services` binary (the route-file half is still pinned by literals
 and by services' own tests), no `POST /apps` / `PUT /apps/provider` to a live v2 Modal box or Daytona
 sandbox, no Daytona or Lightning **rows** (they are absent, not exercised), no HTML dashboard, no stats
-persistence, and not all 30 rows exercised individually. The npm verbs are covered separately, by
+persistence, and not all 31 rows exercised individually. The npm verbs are covered separately, by
 `yarn vitest run packages/typecrate/provider/scripts` — 101 tests with every side effect injected, so
 they need neither network nor cargo.
 

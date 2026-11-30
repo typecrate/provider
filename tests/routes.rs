@@ -185,6 +185,8 @@ enum Reply {
     /// An answer with a status of its own. The JSON is written verbatim, so key order and number
     /// formatting survive and the recorded body is exactly what the provider sent.
     Json(u16, Value),
+    /// A raw text answer, for a body the transport must fail to decode as JSON.
+    Text(u16, &'static str),
     /// A `text/event-stream` answer whose body yields `frames` and then ENDS cleanly. `frames` are
     /// bytes-as-written, so a test can send a frame that is not valid JSON at all.
     Stream { frames: Vec<String> },
@@ -293,6 +295,11 @@ async fn answer(State(up): State<Arc<Upstream>>, request: Request) -> Response {
             .header("content-type", "application/json; charset=utf-8")
             .body(Body::from(value.to_string()))
             .expect("a static JSON answer"),
+        Some(Reply::Text(status, text)) => Response::builder()
+            .status(StatusCode::from_u16(status).expect("a status a test can name explicitly"))
+            .header("content-type", "text/plain")
+            .body(Body::from(text))
+            .expect("a static text answer"),
         Some(Reply::Stream { frames }) => Response::builder()
             .status(StatusCode::OK)
             .header("content-type", "text/event-stream")
@@ -1436,17 +1443,68 @@ async fn a_null_body_is_the_one_shape_the_gateway_does_not_fold() {
 }
 
 #[tokio::test]
-async fn an_upstream_failure_before_the_head_is_the_gateways_500_and_leaks_nothing() {
-    // A pre-stream upstream failure is a THROW in the TypeScript (`private-chat-completion.ts` has no
-    // catch around the settled call), so the answer is the gateway's constant — not the upstream's status,
-    // and not the upstream's body. Pinning both directions matters: a caller must be able to tell "the
-    // provider failed" from "the model refused", and a vault value must never ride out in a message.
+async fn an_upstream_refusal_before_the_head_is_forwarded_with_its_status_and_message() {
+    // The deployed TypeScript lets the pre-stream throw reach the gateway's catch
+    // (`packages/underload/service/src/server/start.ts:908-911`), which answers the constant 500
+    // whatever the upstream said. That flattened a deterministic 400 - the media rejection modeled
+    // here - into a transient-looking 500, so the harness re-sent the same bytes through its whole
+    // retry ladder. The port now forwards the upstream status and its redacted detail; only a
+    // statusless transport failure keeps the gateway's constant.
     let refusal = json!({
-        "error": { "message": "Invalid API key", "code": "invalid_request_error" },
+        "error": {
+            "code": 400,
+            "message": "Unrecognized media type in data URI.",
+            "type": "invalid_request_error",
+            "metadata": { "error_type": "media_processing_failed" },
+        },
     });
     let provider = Provider::start(
         &[Row::visible("test/alpha", "upstream/alpha")],
-        vec![Reply::Json(401, refusal.clone())],
+        vec![Reply::Json(400, refusal)],
+    )
+    .await;
+
+    let answer = provider
+        .post(CHAT_COMPLETIONS_ROUTE, chat_body("test/alpha"))
+        .await;
+
+    assert_eq!(
+        answer.status,
+        StatusCode::BAD_REQUEST,
+        "the upstream's 400 is forwarded, not flattened to the gateway's 500"
+    );
+    assert_eq!(
+        answer.json(),
+        json!({ "error": "Unrecognized media type in data URI." }),
+        "the wire carries the upstream's message, not the constant"
+    );
+
+    let body = answer.text();
+    for leak in [SECRET, "upstream/alpha"] {
+        assert!(
+            !body.contains(leak),
+            "the response body must not carry {leak:?}: {body}"
+        );
+    }
+
+    // One attempt: a 400 is not the 404 that drives the failover loop, so nothing rotates. The
+    // scripted upstream would answer 418 if the provider dialled again, so this count is the
+    // observable half of the retry rule as seen from the route.
+    assert_eq!(
+        provider.served_count(),
+        1,
+        "a refused request is not a rotation or retry trigger"
+    );
+}
+
+#[tokio::test]
+async fn a_statusless_upstream_failure_keeps_the_gateways_500() {
+    // The other half of the mapping: a 2xx body that cannot be decoded has no upstream HTTP
+    // verdict, so it keeps the gateway's constant 500 rather than inventing a status. The detail
+    // stays in the operator log.
+    let provider = Provider::start(
+        &[Row::visible("test/alpha", "upstream/alpha")],
+        vec![Reply::Text(200, "not json")],
     )
     .await;
 
@@ -1457,30 +1515,14 @@ async fn an_upstream_failure_before_the_head_is_the_gateways_500_and_leaks_nothi
     assert_eq!(
         answer.status,
         StatusCode::INTERNAL_SERVER_ERROR,
-        "the upstream's 401 does not travel: the provider's own throw is the answer"
+        "a decode failure has no upstream status to forward"
     );
     assert_eq!(answer.json(), json!({ "error": INTERNAL_ERROR }));
 
-    let body = answer.text();
-    for leak in [
-        "Invalid API key",
-        "invalid_request_error",
-        SECRET,
-        "upstream/alpha",
-    ] {
-        assert!(
-            !body.contains(leak),
-            "the response body must not carry {leak:?}: {body}"
-        );
-    }
-
-    // One attempt: a 401 is not the 404 that drives the failover loop, so nothing rotates. The scripted
-    // upstream would answer 418 if the provider dialled again, so this count is the observable half of the
-    // retry rule as seen from the route.
     assert_eq!(
         provider.served_count(),
         1,
-        "an auth failure is not a rotation or retry trigger"
+        "a decode failure is deterministic, so it must not be re-dialled"
     );
 }
 

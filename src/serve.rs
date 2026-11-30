@@ -72,23 +72,23 @@
 //!      the local model gate, the body forwarded untouched apart from the pinned model clamp, the
 //!      404 failover with its terminal condition (owned by [`crate::client::ModelClient`]'s dispatch
 //!      loop instead of by a route-level `while (true)`), and `[DONE]` after clean exhaustion.
-//!   3. **Not a deviation - recorded so the next reader does not re-open it.** A pre-stream upstream
-//!      failure is `500 {"error":"Internal Server Error"}` whatever the upstream status was, and a
-//!      body that fails to parse (or parses to an array or a scalar) is a `404` naming NO model. Both
-//!      are the deployed gateway's own verdicts, verified against it: the endpoint never
-//!      catches a transport error (`private-chat-completion.ts:101-104` / `:196-200` leave
-//!      `await client.create(body)` uncaught), so the throw reaches the gateway's catch, whose whole
-//!      body is `console.error` + `context.json({ error: 'Internal Server Error' }, 500)`
-//!      (`packages/underload/service/src/server/start.ts:908-911`); and `start.ts:815` is
-//!      `try { body = await context.req.json(); } catch { body = {}; }`, so a malformed body IS the
+//!   3. **DEVIATION (deliberate, recorded 2026-11-30): a pre-stream upstream failure forwards the
+//!      upstream's HTTP status and message.** The TypeScript never catches
+//!      `await client.create(body)` (`private-chat-completion.ts:101-104` / `:196-200`), so a
+//!      pre-stream throw reaches the gateway's catch, whose whole body is `console.error` +
+//!      `context.json({ error: 'Internal Server Error' }, 500)`
+//!      (`packages/underload/service/src/server/start.ts:908-911`). That made a deterministic
+//!      upstream 400 - an unsupported media type, a revoked key, a refused argument - look transient,
+//!      and the harness spent its full retry ladder on the same bytes. This crate answers a
+//!      status-carrying [`crate::error::TransportError::Status`] with that status and the transport's
+//!      already-redacted, flattened detail; `Timeout` / `Connection` / `Aborted` / `Decode` / `Build`,
+//!      which have no upstream status, keep the gateway's constant 500. A body that fails to parse
+//!      (or parses to an array or a scalar) is still the `404` naming NO model: `start.ts:815` is
+//!      `try { body = await context.req.json(); } catch { body = {}; }`, so the malformed body IS the
 //!      empty object whose `model` reads `undefined` in the route's destructure
 //!      (`private-chat-completion.ts:66`) and 404s from its own lookup (`:78-83`). The one shape the
-//!      gateway does not fold is `null`, which throws out of that destructure and so takes the same
-//!      500 as a transport error. `tests/routes.rs` pins all four wire outcomes. What the port adds
-//!      is invisible on the wire: the pre-stream status is also *classified* (
-//!      [`crate::error::TransportError::kind`]) and logged, where the TypeScript keeps it
-//!      only on the thrown `APIError` (`node_modules/openai/core/error.js:12`) that the gateway
-//!      discards.
+//!      gateway does not fold is `null`, which throws out of that destructure and so keeps the 500.
+//!      `tests/routes.rs` pins the forwarded refusal, the malformed-body 404 and the `null` 500.
 //!      The 404 TEXT of that case is deviation 5, not this one: the status and the fall-through are
 //!      still parity, only the interpolated `<model>` is not.
 //!   4. **There is no request-body cap.** PARITY, not a deviation: the deployed gateway imposes none,
@@ -217,7 +217,7 @@ pub const REGENERATION_COMMAND: &str =
 /// an `ANY` mount has to reproduce by itself.
 pub const HANDLER_NOT_FOUND: &str = "handler not found";
 
-/// The gateway's constant body for any handler throw (`start.ts:910`).
+/// The gateway's constant body for a handler throw with no upstream status (`start.ts:910`).
 pub const INTERNAL_ERROR: &str = "Internal Server Error";
 
 /// `private-stats.ts:1070` - the reset verb without a usable `?id=`.
@@ -578,8 +578,10 @@ fn json(status: StatusCode, document: Value) -> Response {
 /// The `{ "error": "<one string>" }` shape every refusal on this surface uses.
 ///
 /// It is the TypeScript's shape for both the model 404 (`private-chat-completion.ts:78-83`,
-/// `{ error: \`Model '${model}' not found\` }`) and the throw 500 (`start.ts:910`): `error` is a
-/// BARE STRING, not an object, which is exactly what a byte-level consumer can tell apart.
+/// `{ error: \`Model '${model}' not found\` }`) and the throw 500 (`start.ts:910`); this port keeps
+/// the same BARE-STRING envelope for a forwarded upstream refusal, whose message is the
+/// transport's already-redacted detail. `error` is never an object here, which is exactly what a
+/// byte-level consumer can tell apart.
 fn error(status: StatusCode, message: impl AsRef<str>) -> Response {
     json(status, json!({ "error": message.as_ref() }))
 }
@@ -965,7 +967,9 @@ pub fn health_document() -> Value {
 ///      body whose `model` is absent or not a string -> the same 404 with
 ///      [`MISSING_MODEL_FIELD_MESSAGE`] and one `warn!` naming the body's key names (deviation 5);
 ///   5. upstream: a settled document goes out verbatim, a stream goes out as frames, and a stream
-///      that dies mid-flight gets one classified frame with no sentinel after it.
+///      that dies mid-flight gets one classified frame with no sentinel after it. A pre-stream
+///      refusal that carries an upstream status goes out with that status and its message; a
+///      statusless transport failure keeps the gateway's constant 500.
 ///
 /// The pinned-model swap the TypeScript performs at the route level (`:91 body.model =
 /// client.model`) lives inside [`crate::client::ModelClient::rewrite`] here, so the payload sent and
@@ -1739,10 +1743,13 @@ fn hex_value(byte: u8) -> Option<u8> {
     }
 }
 
-/// The 500 a pre-stream upstream failure produces, with the real verdict in the log.
+/// The upstream verdict a pre-stream failure produces, with the real reason in the log.
 ///
-/// The wire body is the gateway's constant (deviation 3). The log line carries the classified code
-/// and the failure's own sentence, both redacted at their source (`crate::error::StreamFailure` and
+/// A failure that carries an upstream HTTP status forwards that status (deviation 3), with the
+/// transport's already-redacted, flattened and capped detail. Only a STATUSLESS failure - a timeout,
+/// a connection death, an abort, an undecodable body or an unbuildable request - keeps the
+/// gateway's constant 500. The log line carries the classified code and the failure's own sentence,
+/// both redacted at their source (`crate::error::StreamFailure` and
 /// [`crate::error::TransportError`]), plus the failure kind - and the attempt ledger names endpoints
 /// and relay labels only, never a credential value.
 fn upstream_throw(endpoint: &str, failure: &TransportFailure) -> Response {
@@ -1754,7 +1761,19 @@ fn upstream_throw(endpoint: &str, failure: &TransportFailure) -> Response {
         failure.kind().as_str()
     );
 
-    error(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL_ERROR)
+    let Some(status) = failure.status() else {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL_ERROR);
+    };
+
+    // The detail is the upstream's own message (or its raw text / JSON body) after
+    // `flatten_error_detail`; an empty body has no detail, so fall back to the SDK-style sentence
+    // that names the status and the no-body condition.
+    let detail = failure.error().detail();
+    if detail.is_empty() {
+        error(status, failure.message())
+    } else {
+        error(status, detail)
+    }
 }
 
 #[cfg(test)]

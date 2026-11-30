@@ -30,11 +30,11 @@
 //!     block below owns.
 //!
 //! WHY A SEPARATE MODULE. The route task maps a failure onto an HTTP verdict in three different
-//! shapes - `status ?? 500` for a settled response, `{"error":"Internal Server Error"}` for a
-//! failure that happens before the stream head is written, and the classified SSE frame for a
-//! failure after it - and all three read the SAME three accessors ([`TransportError::status`],
-//! [`TransportError::kind`], [`TransportError::message`]). One taxonomy is what stops a fourth
-//! shape drifting.
+//! shapes - `status ?? 500` for a settled response, the upstream status with its message (or the
+//! gateway's constant 500 when there is no upstream status) before the stream head is written, and
+//! the classified SSE frame for a failure after it - and all three read the SAME three accessors
+//! ([`TransportError::status`], [`TransportError::kind`], [`TransportError::message`]). One
+//! taxonomy is what stops a fourth shape drifting.
 //!
 //! DEVIATION (deliberate, recorded rather than silent) - THE CLASSIFIER READS DATA, NOT AN
 //! ERROR GRAPH. TypeScript's `classifyStreamError` inspects a thrown `unknown`: the `name` of
@@ -1175,10 +1175,10 @@ pub fn classify_stream_error(signals: &FailureSignals) -> FailureKind {
 /// A request-side failure, in the shape the routes need.
 ///
 /// The rule the route layer depends on: EVERY variant answers `status()` / `kind()` / `message()`,
-/// so one match there covers the whole surface - `status ?? 500` for a settled response,
-/// `{"error":"Internal Server Error"}` before the stream head is written, and the classified
-/// frame after it. There is deliberately no variant that cannot answer all three, and no variant
-/// the routes cannot map.
+/// so one match there covers the whole surface - `status ?? 500` for a settled response, the
+/// upstream status and its message (or `{"error":"Internal Server Error"}` when `status()` is
+/// `None`) before the stream head is written, and the classified frame after it. There is
+/// deliberately no variant that cannot answer all three, and no variant the routes cannot map.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransportError {
     /// The upstream answered with a non-2xx status.

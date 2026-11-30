@@ -2699,10 +2699,10 @@ fn a_content_free_in_band_error_frame_degrades_without_a_new_code() {
 /// still distinct here is the SOURCE: a pre-stream verdict reaches the failure as a real
 /// [`TransportError::status`] and never as `frame_status`, which the assertions below pin.
 ///
-/// A pre-stream verdict is also the case the ROUTE answers with the gateway's constant 500
-/// (`start.ts:908-911`, `src/serve.rs` deviation 3), so the frame below is what the frame builder
-/// emits whenever a status-carrying transport failure is classified — the classification and the wire
-/// shape are pinned here because the route never streams one.
+/// A pre-stream verdict is answered by the route with the upstream's own status and redacted
+/// message (`src/serve.rs` deviation 3), so the frame below is what the frame builder emits whenever
+/// a status-carrying transport failure is classified — the classification and the wire shape are
+/// pinned here because the route never streams one.
 #[test]
 fn a_pre_stream_status_stamps_the_status_the_response_head_carried() {
     let target = Some("https://engine.example/v1");

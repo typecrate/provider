@@ -54,6 +54,13 @@ const ALLOW_HEADERS: [&str; 3] = [
     "access-control-allow-headers",
 ];
 
+/// The response-header exposure name: `*` so a non-credentialed page can read
+/// every header a route returns, including non-safelisted ones.
+const EXPOSE_HEADERS: &str = "access-control-expose-headers";
+
+/// `Fetch` forbids this beside a wildcard origin; the transport must never send it.
+const ALLOW_CREDENTIALS: &str = "access-control-allow-credentials";
+
 /// A hermetic HTTP client — `no_proxy` is load-bearing for the same reason `tests/routes.rs:289-295`
 /// gives: a proxy from the developer's environment would move a loopback request off this machine.
 fn http_client() -> reqwest::Client {
@@ -173,9 +180,10 @@ async fn request(address: &str, method: Method, path: &str, headers: &[(&str, &s
     }
 }
 
-/// Asserts the whole policy on one answer, in one place, so no test can check three of four
-/// headers and call the contract covered. `private_network` is `true`, not `*` — the value is the
-/// answer, not an echo.
+/// Asserts the complete policy on one routed answer, in one place, so no test can check three of
+/// five headers and call the contract covered. `private_network` is `true`, not `*` — the value is
+/// the answer, not an echo. `Allow-Credentials` is absent because a wildcard origin may never
+/// carry it.
 fn assert_policy(answer: &Answer, context: &str) {
     for name in ALLOW_HEADERS {
         assert_eq!(
@@ -186,9 +194,46 @@ fn assert_policy(answer: &Answer, context: &str) {
     }
 
     assert_eq!(
+        answer.header(EXPOSE_HEADERS),
+        Some(GATEWAY_ALLOW_ALL),
+        "{EXPOSE_HEADERS} is missing from the {context}"
+    );
+
+    assert_eq!(
         answer.header(PRIVATE_NETWORK),
         Some("true"),
         "{PRIVATE_NETWORK} is missing from the {context}"
+    );
+
+    assert_eq!(
+        answer.header(ALLOW_CREDENTIALS),
+        None,
+        "{ALLOW_CREDENTIALS} must never be emitted on the {context}"
+    );
+}
+
+/// The common half of the policy, for a preflight whose `Allow-Headers` value is the requested
+/// list rather than `*`: origin, expose, PNA, and no credentials.
+fn assert_common_policy(answer: &Answer, context: &str) {
+    assert_eq!(
+        answer.header("access-control-allow-origin"),
+        Some(GATEWAY_ALLOW_ALL),
+        "allow-origin is missing from the {context}"
+    );
+    assert_eq!(
+        answer.header(EXPOSE_HEADERS),
+        Some(GATEWAY_ALLOW_ALL),
+        "{EXPOSE_HEADERS} is missing from the {context}"
+    );
+    assert_eq!(
+        answer.header(PRIVATE_NETWORK),
+        Some("true"),
+        "{PRIVATE_NETWORK} is missing from the {context}"
+    );
+    assert_eq!(
+        answer.header(ALLOW_CREDENTIALS),
+        None,
+        "{ALLOW_CREDENTIALS} must never be emitted on the {context}"
     );
 }
 
@@ -243,6 +288,16 @@ fn the_policy_answers_every_origin_verb_and_header_and_the_private_network_ask()
         );
     }
 
+    // Every response header is readable cross-origin: `Content-Range` and
+    // `Content-Disposition` are not CORS-safelisted, so this is what makes them
+    // visible to a browser at all.
+    assert_eq!(
+        headers
+            .get(HeaderName::from_static(EXPOSE_HEADERS))
+            .and_then(|value| value.to_str().ok()),
+        Some(GATEWAY_ALLOW_ALL)
+    );
+
     // The published constant is the name a client actually reads, and the value is `true` rather
     // than an echo, so a client that asked never re-negotiates after a redirect.
     assert_eq!(PRIVATE_NETWORK_ALLOW_HEADER.as_str(), PRIVATE_NETWORK);
@@ -252,14 +307,25 @@ fn the_policy_answers_every_origin_verb_and_header_and_the_private_network_ask()
             .and_then(|value| value.to_str().ok()),
         Some("true")
     );
+
+    assert_eq!(
+        headers
+            .get(HeaderName::from_static(ALLOW_CREDENTIALS))
+            .and_then(|value| value.to_str().ok()),
+        None,
+        "a wildcard origin must never advertise credentials"
+    );
 }
 
 #[test]
 fn the_policy_replaces_a_policy_a_handler_tried_to_narrow() {
     // The insert is an OVERWRITE, and that is the point: the advertised policy belongs to the
-    // transport, and a route that set its own origin must not be able to quiet the host.
+    // transport, and a route that set its own origin must not be able to quiet the host. A
+    // handler-authored `Allow-Credentials` is removed for the same reason: a `*` origin can never
+    // be combined with credentials.
     let response = Response::builder()
         .header("access-control-allow-origin", "https://example.test")
+        .header(ALLOW_CREDENTIALS, "true")
         .body(Body::empty())
         .expect("a response with a narrow origin");
 
@@ -271,6 +337,14 @@ fn the_policy_replaces_a_policy_a_handler_tried_to_narrow() {
             .get("access-control-allow-origin")
             .and_then(|value| value.to_str().ok()),
         Some(GATEWAY_ALLOW_ALL)
+    );
+    assert_eq!(
+        response
+            .headers()
+            .get(ALLOW_CREDENTIALS)
+            .and_then(|value| value.to_str().ok()),
+        None,
+        "the transport owns the policy and never advertises credentials"
     );
 }
 
@@ -312,7 +386,19 @@ async fn a_preflight_answers_204_with_the_policy_and_no_body() {
         &address,
         Method::OPTIONS,
         MODELS_ROUTE,
-        &[("access-control-request-method", "POST")],
+        &[
+            // The literal origin a sandboxed document sends; the policy never
+            // parses or restricts Origin.
+            ("origin", "null"),
+            ("access-control-request-method", "POST"),
+            // `authorization` must be named explicitly: Fetch's `*` wildcard
+            // does not authorise it. The invalid name is dropped, the duplicate
+            // collapses, and the order is the request's.
+            (
+                "access-control-request-headers",
+                "authorization, content-type, x-probe, bad header, x-probe",
+            ),
+        ],
     )
     .await;
 
@@ -320,7 +406,20 @@ async fn a_preflight_answers_204_with_the_policy_and_no_body() {
     // `204` means no body, and no media type is claimed for one.
     assert_eq!(answer.header("content-type"), None);
     assert_eq!(answer.body, "");
-    assert_policy(&answer, "preflight");
+    assert_common_policy(&answer, "preflight");
+    assert_eq!(
+        answer.header("access-control-allow-methods"),
+        Some(GATEWAY_ALLOW_ALL)
+    );
+    assert_eq!(
+        answer.header("access-control-allow-headers"),
+        Some("authorization, content-type, x-probe")
+    );
+    assert_eq!(
+        answer.header("vary"),
+        Some("Access-Control-Request-Headers"),
+        "the request-derived answer must not be replayed from a shared cache"
+    );
 }
 
 #[tokio::test]
@@ -330,7 +429,13 @@ async fn a_bare_options_reaches_the_route_and_takes_the_gateways_400() {
     // (`packages/underload/service/src/server/handler.ts:38-46`), not with axum's body-less 405.
     let address = bind(empty_ready_state()).await;
 
-    let answer = request(&address, Method::OPTIONS, MODELS_ROUTE, &[]).await;
+    let answer = request(
+        &address,
+        Method::OPTIONS,
+        MODELS_ROUTE,
+        &[("origin", "null")],
+    )
+    .await;
 
     assert_eq!(answer.status, StatusCode::BAD_REQUEST);
     assert_eq!(answer.json(), json!({ "error": HANDLER_NOT_FOUND }));
@@ -342,7 +447,7 @@ async fn a_bare_options_reaches_the_route_and_takes_the_gateways_400() {
 async fn a_routed_answer_a_fallback_and_an_uncatalogued_path_carry_the_same_policy() {
     let address = bind(empty_ready_state()).await;
 
-    let models = request(&address, Method::GET, MODELS_ROUTE, &[]).await;
+    let models = request(&address, Method::GET, MODELS_ROUTE, &[("origin", "null")]).await;
     assert_eq!(models.status, StatusCode::OK);
     assert_eq!(
         models.json(),
@@ -353,12 +458,18 @@ async fn a_routed_answer_a_fallback_and_an_uncatalogued_path_carry_the_same_poli
 
     // The fallback 404 is decorated as well, which is only true when the layer is the OUTERMOST
     // one (`services/src/server/mod.rs:535-538` states the same property for its own gateway).
-    let missing = request(&address, Method::GET, "/providers/private/v1/nope", &[]).await;
+    let missing = request(
+        &address,
+        Method::GET,
+        "/providers/private/v1/nope",
+        &[("origin", "null")],
+    )
+    .await;
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
     assert_policy(&missing, "the fallback 404");
 
     // And the layer hands the request through untouched: the echo names the verb it received.
-    let echoed = request(&address, Method::GET, "/echo", &[]).await;
+    let echoed = request(&address, Method::GET, "/echo", &[("origin", "null")]).await;
     assert_eq!(echoed.status, StatusCode::IM_A_TEAPOT);
     assert_eq!(echoed.body, "GET", "the route answered, not the middleware");
     assert_policy(&echoed, "the echo route");

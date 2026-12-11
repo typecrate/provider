@@ -43,8 +43,8 @@ acceptance letters they cite.
 6. **C6 (done) — the crate's own process.** `src/bin/server.rs` is the `[[bin]]`
    `typecrate-provider-server` (`Cargo.toml:70-72`): flags, the credential gate, one bind, the banner,
    the shutdown signal and a hand-written `tracing` subscriber. To make that host stand alone,
-   `src/serve.rs` also published its gateway half — `with_gateway_headers` (`:758`),
-   `is_cors_preflight` (`:786`), `gateway` (`:803`) and the health document — so a container gets the
+   `src/serve.rs` also published its gateway half — `with_gateway_headers` (`:886`),
+   `is_cors_preflight` (`:999`), `gateway` (`:1016`) and the health document — so a container gets the
    cross-origin policy and the preflight `204` without linking `typecrate-services`. Pinned by
    `tests/bin_server.rs` (19) and `tests/gateway.rs` (8).
 7. **C7 (done) — pushing that process to a cloud container.** `scripts/deploy-endpoint.ts`,
@@ -509,7 +509,8 @@ is (`serve.rs:1008-1011`, against TypeScript's `<`/`>` compare at `private-stats
   `Access-Control-Request-Method`, `:386-389` is `is_cors_preflight`, and `:398-405` is the `gateway`
   layer that returns `StatusCode::NO_CONTENT` at `:402`). A bare `OPTIONS` does, and gets the `400`.
   The second host does the same thing with **this crate's own copy**: `serve::gateway`
-  (`src/serve.rs:803-809`, predicate `:786-791`, headers `:758-780`) is mounted outermost at
+  (`src/serve.rs:1016-1024`, predicate `:999-1004`, headers `:886-915`, preflight echo `:931-993`) is
+  mounted outermost at
   `src/bin/server.rs:580`, because a container payload cannot link the services router — see the next
   section, and the dedup follow-up at the end of this file.
 
@@ -843,9 +844,11 @@ crate or a package outside `packages/typecrate/provider`:
 
 1. **Deduplicate the gateway layer: `packages/typecrate/services/src/server/mod.rs:354-417`.** That
    block holds `PRIVATE_NETWORK_ALLOW_HEADER`, the `*` allow-set, `is_cors_preflight` and the preflight
-   `204` layer as **private** items of the services router; `src/serve.rs:747-809` now publishes the same
-   behaviour as `PRIVATE_NETWORK_ALLOW_HEADER` (`:747`), `GATEWAY_ALLOW_ALL` (`:753`),
-   `with_gateway_headers` (`:758`), `is_cors_preflight` (`:786`) and `gateway` (`:803`), because a
+   `204` layer as **private** items of the services router; `src/serve.rs:863-1024` now publishes the same
+   behaviour as `PRIVATE_NETWORK_ALLOW_HEADER` (`:863`), `GATEWAY_ALLOW_ALL` (`:869`),
+   `with_gateway_headers` (`:886`, including `Access-Control-Expose-Headers: *` and removal of
+   `Access-Control-Allow-Credentials`), `requested_headers` (`:931`, the validated echo with
+   `authorization` explicit) and `gateway` (`:1016`), because a
    container payload cannot link the services router and `src/bin/server.rs:580` is the second consumer.
    Two copies of a wire policy is the thing most likely to drift — the services side pins it in
    `packages/typecrate/services/tests/server_http.rs`, and this crate pins its own copy in

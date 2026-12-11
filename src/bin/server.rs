@@ -178,9 +178,11 @@ WHERE IT ANSWERS:
 The four contract routes are mounted as ANY so the handler prints the deployed
 gateway's own verb-miss refusal, 400 {\"error\":\"handler not found\"}, instead of
 axum's body-less 405. Every response carries Access-Control-Allow-Origin,
--Allow-Methods and -Headers as * plus Access-Control-Allow-Private-Network: true,
-and an OPTIONS preflight - one carrying Access-Control-Request-Method - answers 204
-before routing.
+-Allow-Methods and -Headers as * plus Access-Control-Expose-Headers: * and
+Access-Control-Allow-Private-Network: true, and never
+Access-Control-Allow-Credentials. An OPTIONS preflight - one carrying
+Access-Control-Request-Method - answers 204 before routing and echoes the requested
+header names, naming Authorization explicitly.
 
 Exit codes: 0 clean shutdown, 1 could not serve (the vault artifact was refused and
 --allow-unconfigured was not passed, or the address was already in use), 2 bad

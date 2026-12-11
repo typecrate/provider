@@ -863,13 +863,25 @@ pub const SERVICE_NAME: &str = "typecrate-provider";
 pub const PRIVATE_NETWORK_ALLOW_HEADER: HeaderName =
     HeaderName::from_static("access-control-allow-private-network");
 
-/// The value the three `Access-Control-Allow-*` headers carry: this host answers every origin,
-/// every verb and every header, exactly as the TS gateway does (`allowMethods: ['*']`,
-/// `allowHeaders: ['*']`).
+/// The value the `Access-Control-Allow-*` and `Access-Control-Expose-Headers` headers carry: this
+/// host answers every origin, every verb and every header, exactly as the TS gateway does
+/// (`allowMethods: ['*']`, `allowHeaders: ['*']`).
 pub const GATEWAY_ALLOW_ALL: &str = "*";
 
-/// Adds the gateway's four cross-origin headers to `response`, replacing anything a handler set
+/// `Authorization` is the one request header Fetch's wildcard explicitly does not cover:
+/// `Access-Control-Allow-Headers: *` never authorises it, so a preflight has to name it.
+/// Lowercase because `HeaderName` normalises to lowercase and this string is compared after that
+/// normalisation.
+const AUTHORIZATION_HEADER_NAME: &str = "authorization";
+
+/// Adds the gateway's five cross-origin headers to `response`, replacing anything a handler set
 /// for them so the advertised policy is the transport's, not one endpoint can quietly narrow.
+///
+/// The fifth is `Access-Control-Expose-Headers: *`, so every response header of this
+/// non-credentialed surface is readable from a cross-origin page; without it a browser can read
+/// only the CORS-safelisted response headers. `Access-Control-Allow-Credentials` is REMOVED rather
+/// than left to a handler: Fetch forbids combining a `*` origin with credentials, and this host has
+/// no authentication that credentials would protect.
 #[must_use]
 pub fn with_gateway_headers(mut response: Response) -> Response {
     let headers = response.headers_mut();
@@ -885,11 +897,96 @@ pub fn with_gateway_headers(mut response: Response) -> Response {
         header::ACCESS_CONTROL_ALLOW_HEADERS,
         HeaderValue::from_static(GATEWAY_ALLOW_ALL),
     );
+    headers.insert(
+        header::ACCESS_CONTROL_EXPOSE_HEADERS,
+        HeaderValue::from_static(GATEWAY_ALLOW_ALL),
+    );
     // The PNA answer is `true` (not an echo): a client that did not ask for it ignores the header,
     // and a client that did must not have to re-negotiate after a redirect.
     headers.insert(
         PRIVATE_NETWORK_ALLOW_HEADER,
         HeaderValue::from_static("true"),
+    );
+    // Removed, not merely unset: an endpoint that authored one must not be able to turn this
+    // wildcard-origin transport into a credentialed one.
+    headers.remove(header::ACCESS_CONTROL_ALLOW_CREDENTIALS);
+
+    response
+}
+
+/// The preflight's requested header names, validated and echoed back in request order.
+///
+/// * every candidate is parsed as a [`HeaderName`], which both validates the field-name grammar
+///   and normalises it to lowercase; an invalid name is skipped rather than reflected;
+/// * duplicates collapse, so the echoed list is stable;
+/// * `authorization` is appended when the browser omitted it, because Fetch's
+///   `Access-Control-Allow-Headers: *` wildcard explicitly does NOT cover `Authorization`.
+///   This is the "all headers" promise made concrete: the client may send a bearer token
+///   without a second handshake, and no endpoint has to know about the caveat;
+/// * `None` (no header, or no legal name at all) leaves the wildcard `*` in place.
+///
+/// This is the same refinement `packages/typecrate/services/src/server/mod.rs` applies to its own
+/// preflight; the standalone host publishes it here because a container has no services gateway.
+#[must_use]
+fn requested_headers(request: &Request) -> Option<String> {
+    let raw = request
+        .headers()
+        .get(header::ACCESS_CONTROL_REQUEST_HEADERS)?
+        .to_str()
+        .ok()?;
+
+    let mut names: Vec<String> = Vec::new();
+    for candidate in raw.split(',') {
+        let candidate = candidate.trim();
+        // An empty segment is the normal trailing case (`"a, b,"`), never a name.
+        if candidate.is_empty() {
+            continue;
+        }
+        let Ok(name) = HeaderName::from_bytes(candidate.as_bytes()) else {
+            continue;
+        };
+        let name = name.as_str().to_owned();
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+
+    if names.is_empty() {
+        return None;
+    }
+    if !names
+        .iter()
+        .any(|name| name.as_str() == AUTHORIZATION_HEADER_NAME)
+    {
+        names.push(AUTHORIZATION_HEADER_NAME.to_owned());
+    }
+
+    Some(names.join(", "))
+}
+
+/// The preflight answer: a body-less `204` with the transport header set, refined with the
+/// header-name list the browser actually asked for.
+///
+/// `Allow-Origin`/`Allow-Methods`/`Expose-Headers` stay `*`; the caller's `Origin` is never read,
+/// so every origin (including `null`) gets the same answer. `Allow-Headers` echoes the validated
+/// request values (with `authorization` explicit), falling back to `*` when the preflight named no
+/// legal header. `Vary` makes the request-derived answer cache-safe.
+fn preflight_response(request: &Request) -> Response {
+    let mut response = with_gateway_headers(StatusCode::NO_CONTENT.into_response());
+
+    if let Some(value) = requested_headers(request) {
+        // `requested_headers` returns ASCII header-name tokens plus the static
+        // `authorization`, so this conversion cannot fail; the wildcard from
+        // `with_gateway_headers` stays if it somehow does.
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            response
+                .headers_mut()
+                .insert(header::ACCESS_CONTROL_ALLOW_HEADERS, value);
+        }
+    }
+    response.headers_mut().append(
+        header::VARY,
+        HeaderValue::from_static("Access-Control-Request-Headers"),
     );
 
     response
@@ -920,7 +1017,7 @@ pub async fn gateway(request: Request, next: Next) -> Response {
     if is_cors_preflight(&request) {
         // Body-less by definition (`204` means "no body", and the CORS answer IS the response),
         // so no media type is claimed and no body is drained.
-        return with_gateway_headers(StatusCode::NO_CONTENT.into_response());
+        return preflight_response(&request);
     }
 
     with_gateway_headers(next.run(request).await)

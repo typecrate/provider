@@ -544,6 +544,8 @@ fn help_documents_every_line_a_start_prints() {
         STATS_ROUTE,
         HEALTH_PATH,
         "Access-Control-Allow-Private-Network",
+        "Access-Control-Expose-Headers",
+        "Authorization",
         "204",
         "0 clean shutdown, 1 could not serve",
         "SIGTERM",
@@ -569,6 +571,12 @@ async fn the_bin_serves_health_and_the_four_contract_routes() {
     assert_eq!(health.status.as_u16(), 200);
     assert_eq!(health.header("content-type"), Some(JSON_CONTENT_TYPE));
     assert_eq!(
+        health.header("access-control-expose-headers"),
+        Some("*"),
+        "every response header is browser-readable on this surface"
+    );
+    assert_eq!(health.header("access-control-allow-credentials"), None);
+    assert_eq!(
         health.json(),
         serde_json::json!({
             "ok": true,
@@ -590,16 +598,30 @@ async fn the_bin_serves_health_and_the_four_contract_routes() {
         Some("true")
     );
 
-    // A preflight is answered before routing, on THIS router too.
+    // A preflight is answered before routing, on THIS router too, and it echoes
+    // the requested header list with Authorization named explicitly.
     let preflight = request(
         &address,
         Method::OPTIONS,
         MODELS_ROUTE,
-        &[("access-control-request-method", "GET")],
+        &[
+            ("origin", "null"),
+            ("access-control-request-method", "GET"),
+            (
+                "access-control-request-headers",
+                "authorization, content-type",
+            ),
+        ],
         None,
     )
     .await;
     assert_eq!(preflight.status.as_u16(), 204);
+    assert_eq!(
+        preflight.header("access-control-allow-headers"),
+        Some("authorization, content-type")
+    );
+    assert_eq!(preflight.header("access-control-expose-headers"), Some("*"));
+    assert_eq!(preflight.header("access-control-allow-credentials"), None);
 
     // `GET /stats` is the document, and `POST /stats` without `?id=` is the reset's own 400 - both
     // proofs that the mount reaches the handler behind the two verbs the TypeScript declares.
@@ -641,6 +663,8 @@ async fn every_contract_route_is_any_so_the_handler_prints_the_verb_refusal() {
     // takes axum's router verdict instead of the gateway's handler verdict.
     let health = request(&address, Method::PUT, HEALTH_PATH, &[], None).await;
     assert_eq!(health.status.as_u16(), 405);
+    assert_eq!(health.header("access-control-expose-headers"), Some("*"));
+    assert_eq!(health.header("access-control-allow-credentials"), None);
 
     // And a path this process does not mount is a 404 that still carries the policy, i.e. the
     // gateway layer really is the outermost one on this router too.
@@ -657,6 +681,8 @@ async fn every_contract_route_is_any_so_the_handler_prints_the_verb_refusal() {
         missing.header("access-control-allow-private-network"),
         Some("true")
     );
+    assert_eq!(missing.header("access-control-expose-headers"), Some("*"));
+    assert_eq!(missing.header("access-control-allow-credentials"), None);
 }
 
 #[tokio::test]

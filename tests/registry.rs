@@ -8,9 +8,9 @@
 //!     subset with the artifact;
 //!   * A6 - `i` (a hostile relay label blocks the build and is never echoed), with the real
 //!     artifact labels in `f` and the allow-list itself pinned in `tests/clients.rs`;
-//!   * A7 - `a` and `c` (alphabetical id order, the 18 discoverable ids, the 14 hidden ids, and the
+//!   * A7 - `a` and `c` (alphabetical id order, the 20 discoverable ids, the 14 hidden ids, and the
 //!     one model the table omits);
-//!   * A8 - `b`, which projects every field of all 32 rows: that projection IS the row recipe
+//!   * A8 - `b`, which projects every field of all 34 rows: that projection IS the row recipe
 //!     the next task builds on;
 //!   * A9 - `g`, `h`, `j`, `k`, `l`, `m`: the public shapes, and the fact that a refused build
 //!     is a named problem list rather than a coercion.
@@ -227,11 +227,13 @@ fn artifact_labels(vault: &VaultConfig, vendor: &str, slot: &str) -> Vec<String>
 // A7 / A8: the table
 // ---------------------------------------------------------------------------
 
-/// The 32 routing ids, sorted alphabetically by `id` - a deliberate deviation from the
+/// The 34 routing ids, sorted alphabetically by `id` - a deliberate deviation from the
 /// TypeScript's `privateClients` registration order, because `config/provider/**/*.json` carries no
-/// `order` field and file names are free-form. The single omission is `daytona/qwen3.8-27b`.
+/// `order` field and file names are free-form. The single omission is `daytona/qwen3.8-27b`;
+/// `token-router/glm5free` and `vultr/kimi3` are config/provider rows with no current TypeScript
+/// registry counterpart.
 #[test]
-fn a_the_table_carries_thirty_two_rows_sorted_by_id() {
+fn a_the_table_carries_thirty_four_rows_sorted_by_id() {
     let ids: Vec<&str> = clients::CLIENTS.iter().map(|row| row.id).collect();
 
     assert_eq!(
@@ -262,15 +264,17 @@ fn a_the_table_carries_thirty_two_rows_sorted_by_id() {
             "token-router/ds4-free",
             "token-router/glm-5.3",
             "token-router/glm-5.3-flash",
+            "token-router/glm5free",
             "token-router/sol",
             "vultr/ds4-flash",
             "vultr/ds4free",
             "vultr/glm-5.3",
             "vultr/glm-5.3-flash",
+            "vultr/kimi3",
             "vultr/mimo-2-6",
             "vultr/qfn-free",
         ],
-        "thirty-two rows, sorted by id, and the TypeScript's thirty-three minus daytona"
+        "thirty-four rows, sorted by id, and the TypeScript's thirty-three minus daytona plus token-router/glm5free and vultr/kimi3"
     );
 
     assert_eq!(
@@ -523,6 +527,19 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             false,
         ),
         row(
+            "token-router/glm5free",
+            "Token Router",
+            "z-ai/glm-5.3-flash-free",
+            "token_router",
+            Some("token_router_api_keys"),
+            "token_router_api_endpoints",
+            "plain",
+            (0.0, 0.0, 0.0),
+            true,
+            Some("max"),
+            false,
+        ),
+        row(
             "open-router/glm-5.3-flash",
             "Open Router",
             "z-ai/glm-5.3-flash",
@@ -557,6 +574,19 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             "vultr_api_endpoints",
             "plain",
             (0.10, 0.10, 0.35),
+            true,
+            Some("max"),
+            false,
+        ),
+        row(
+            "vultr/kimi3",
+            "Vultr",
+            "kimi-k3.1-pro",
+            "vultr",
+            Some("vultr_api_keys"),
+            "vultr_api_endpoints",
+            "plain",
+            (0.90, 0.25, 5.00),
             true,
             Some("max"),
             false,
@@ -859,10 +889,10 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             .iter()
             .filter(|row| row.pricing != Pricing::free())
             .count(),
-        24,
-        "eight rows price at zero (the nvidia family and merge/kimi-k2-6, whose rates the TypeScript \
-         leaves at zero, and the three free rows token-router/ds4-free, vultr/ds4free and \
-         vultr/qfn-free), and 24 carry the documented ones"
+        25,
+        "nine rows price at zero (the nvidia family and merge/kimi-k2-6, whose rates the TypeScript \
+         leaves at zero, and the four free rows token-router/ds4-free, token-router/glm5free, \
+         vultr/ds4free and vultr/qfn-free), and 25 carry the documented ones"
     );
 }
 
@@ -881,7 +911,7 @@ fn c_the_live_artifact_builds_every_row_and_the_discoverable_subset_matches_the_
     };
     let registry = Registry::try_new(&vault).unwrap_or_else(|error| panic!("{error}"));
 
-    assert_eq!(registry.clients().len(), 32);
+    assert_eq!(registry.clients().len(), 34);
     assert_eq!(
         registry
             .clients()
@@ -895,7 +925,7 @@ fn c_the_live_artifact_builds_every_row_and_the_discoverable_subset_matches_the_
         "the vault supplies pools and must not touch the order"
     );
 
-    // The catalog's projection after enabling the six Vultr rows, now in the table's
+    // The catalog's projection after enabling the seven Vultr rows, now in the table's
     // alphabetical-by-id order.
     assert_eq!(
         registry.discoverable_ids(),
@@ -911,15 +941,17 @@ fn c_the_live_artifact_builds_every_row_and_the_discoverable_subset_matches_the_
             "token-router/ds4-free",
             "token-router/glm-5.3",
             "token-router/glm-5.3-flash",
+            "token-router/glm5free",
             "token-router/sol",
             "vultr/ds4-flash",
             "vultr/ds4free",
             "vultr/glm-5.3",
             "vultr/glm-5.3-flash",
+            "vultr/kimi3",
             "vultr/mimo-2-6",
             "vultr/qfn-free",
         ],
-        "A7: eighteen discoverable rows, in alphabetical id order"
+        "A7: twenty discoverable rows, in alphabetical id order"
     );
 
     // The other half of the same fact: fourteen rows are not in the catalog, and their order is
@@ -1136,15 +1168,15 @@ fn e_a_one_entry_pool_repeats_its_head_once_and_then_drains() {
         .expect("the row is registered");
 
     let declared = artifact_labels(&vault, "makora", "makora_api_keys");
-    assert_eq!(declared, vec!["Draco"], "the artifact files one makora key");
-    assert_eq!(client.credential_label().as_deref(), Some("Draco"));
+    assert_eq!(declared, vec!["Sau"], "the artifact files one makora key");
+    assert_eq!(client.credential_label().as_deref(), Some("Sau"));
 
     // Rotation #0 hands back the SAME credential (`makora-glm-5-3.ts:6-11`), so the first
     // failover is a retry on the key that just failed.
     assert!(client.switch_base_url(), "the first rotation succeeds");
     assert_eq!(
         client.credential_label().as_deref(),
-        Some("Draco"),
+        Some("Sau"),
         "the same-then-next advance re-sends the entry the cursor already pointed at"
     );
     assert!(
@@ -1174,7 +1206,7 @@ fn e_a_one_entry_pool_repeats_its_head_once_and_then_drains() {
         sibling.is_discoverable(),
         "the drain of one row does not drain the rows that share its vault slot"
     );
-    assert_eq!(sibling.credential_label().as_deref(), Some("Draco"));
+    assert_eq!(sibling.credential_label().as_deref(), Some("Sau"));
     assert!(
         sibling.switch_base_url(),
         "the sibling is at its own rotation #0, so this is the retry"
@@ -1218,13 +1250,21 @@ fn f_a_relay_rotates_its_named_endpoints_in_document_order() {
             "basalt",
             "local_basalt_api_endpoints",
             vec![
-                "MolabEndless",
-                "MarktonWillonLatest",
-                "FamialPhotoFast",
-                "DracoDravenFast",
-                "DrakeJohnsonFast",
-                "CornethOneThreeFast",
-                "LandarMcTyreFast",
+                "CandyComdyLatest",
+                "SarahMarcedonLatest",
+                "FamilaPhotoLastest",
+                "DesmondxTremeLatest",
+                "KangLuulatest",
+                "ZandarMellowLatest",
+                "AdventDawnLatest",
+                "WouldWalkerLatest",
+                "JeanDeJaneLatest",
+                "DrakeJohnsonLatest",
+                "GeorgeWillLatest",
+                "DracoDravenLatest",
+                "LancerDiffusionLatest",
+                "DungeonRunLatest",
+                "CarlBlacktonLatest",
             ],
         ),
     ] {
@@ -1645,8 +1685,8 @@ fn m_the_process_registry_installs_once_and_aggregates_every_row_ledger() {
     let kept = Registry::initialize_process(&conflicting)
         .unwrap_or_else(|error| panic!("a second install returns the first: {error}"));
     assert!(std::ptr::eq(installed, kept), "no rebuild, no reset");
-    assert_eq!(installed.clients().len(), 32);
-    assert_eq!(installed.discoverable_ids().len(), 18);
+    assert_eq!(installed.clients().len(), 34);
+    assert_eq!(installed.discoverable_ids().len(), 20);
 
     // The roll-up: `aggregate()` is the field-by-field sum of the row ledgers, and cost is
     // deliberately NOT part of it (each row prices its own tokens at its own rates).

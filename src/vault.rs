@@ -15,7 +15,7 @@
 //! into the JavaScript bundle at build time, so a TS build that ships without them ships
 //! nothing. A Rust build has no such specifier. It reads ONE document that
 //! `yarn workspace @config/vault export -- --consumer agentic-provider` wrote, and the
-//! document is the whole interface: 11 vendors / 20 slots / 43 entries in the
+//! document is the whole interface: 11 vendors / 20 slots / 51 entries in the
 //! `agentic-provider` scope. That is why the loader, not a code generator, is the first
 //! module of this crate - every later module (transport, clients, routes) reads pools
 //! through it.
@@ -740,7 +740,7 @@ impl VaultConfig {
     }
 
     /// Total entries in the document, group entries and their children both counted
-    /// (43 leaves for the `agentic-provider` artifact).
+    /// (51 leaves for the `agentic-provider` artifact).
     #[must_use]
     pub fn entry_count(&self) -> usize {
         self.vendors
@@ -1593,7 +1593,7 @@ mod tests {
 
     // -- the live artifact ---------------------------------------------------------
 
-    /// The contract's own numbers for this scope: 11 vendors / 20 slots / 43 leaves / 9
+    /// The contract's own numbers for this scope: 11 vendors / 20 slots / 51 leaves / 9
     /// secret slots, registry order, and the emitted key order this crate's structs depend
     /// on. Values are never asserted (they are credentials); counts, ids and classes are.
     #[test]
@@ -1628,7 +1628,7 @@ mod tests {
 
         assert_eq!(config.vendor_count(), 11);
         assert_eq!(config.slot_count(), 20);
-        assert_eq!(config.entry_count(), 43);
+        assert_eq!(config.entry_count(), 51);
         assert_eq!(config.secret_slot_count(), 9);
         assert_eq!(config.credential_slots().count(), 9);
         assert_eq!(config.endpoint_slots().count(), 11);
@@ -1653,15 +1653,17 @@ mod tests {
             ]
         );
 
-        // `knowledge.md` F4, measured over `agentic-provider` on this checkout: 42 valid,
+        // `knowledge.md` F4, measured over `agentic-provider` on this checkout: 50 valid,
         // 1 invalid, no placeholders, no keyless, no empty. This is worktree-dependent by
-        // design (the uncommitted `basalt.ts` `MolabEndless` entry is one of the 43): a
-        // failure here means the artifact on disk was regenerated from different vault text,
-        // which is the drift signal `config/vault/src/vault/artifact.test.ts` also guards.
+        // design (51 leaves here: 19 `keys` leaves + 32 endpoint leaves, the latter
+        // including the 15 active `basalt.ts` endpoints, `MolabEndless` commented out): a
+        // failure here means the artifact on disk was regenerated from different vault
+        // text, which is the drift signal `config/vault/src/vault/artifact.test.ts` also
+        // guards.
         assert_eq!(
             validity_tally(&config),
             vec![
-                ("valid", 42),
+                ("valid", 50),
                 ("keyless", 0),
                 ("placeholder", 0),
                 ("invalid", 1),
@@ -2017,7 +2019,7 @@ mod tests {
         };
 
         // Every credential value the live artifact carries: its 19 credential-pool entries
-        // (the 43 leaves split into 19 `keys` entries and 24 endpoint entries) plus the 9
+        // (the 51 leaves split into 19 `keys` entries and 32 endpoint entries) plus the 9
         // defaults of the 9 secret slots. Counts only - nothing here prints them.
         let secrets: Vec<String> = config
             .credential_slots()
@@ -2070,11 +2072,11 @@ mod tests {
         }
 
         // The redaction did not erase the useful half: ids and labels survive, and every
-        // value position is the marker - all 43 entry values (endpoints included, because
+        // value position is the marker - all 51 entry values (endpoints included, because
         // redaction is by TYPE and the type cannot tell a slot apart) plus the 20 defaults.
         let alternate = format!("{config:#?}");
         assert!(alternate.contains("nvidia_api_keys"));
-        assert_eq!(alternate.matches("<redacted>").count(), 43 + 20);
+        assert_eq!(alternate.matches("<redacted>").count(), 51 + 20);
     }
 
     // -- the version gate and the problem list -------------------------------------

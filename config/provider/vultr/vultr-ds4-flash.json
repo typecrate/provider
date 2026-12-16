@@ -1,7 +1,7 @@
 {
     "id": "vultr/ds4-flash",
     "provider": "Vultr",
-    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "model": "deepseek-v4.1-flash-1214",
     "vault": {
         "vendor": "vultr",
         "credential_slot": "vultr_api_keys",

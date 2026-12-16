@@ -617,7 +617,7 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
         row(
             "vultr/ds4-flash",
             "Vultr",
-            "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+            "deepseek-v4.1-flash-1214",
             "vultr",
             Some("vultr_api_keys"),
             "vultr_api_endpoints",
@@ -630,7 +630,7 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
         row(
             "vultr/ds4free",
             "Vultr",
-            "deepseek-v4.1-flash-1017:free",
+            "deepseek-v4.1-flash-1214:free",
             "vultr",
             Some("vultr_api_keys"),
             "vultr_api_endpoints",

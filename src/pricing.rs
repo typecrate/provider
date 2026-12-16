@@ -6,7 +6,7 @@
 //! (`costInputTotal`, `costOutputTotal`, `costTotal`). Every concrete client pins its own published
 //! rates as `readonly inputCost = 0.72;`-style overrides (e.g.
 //! `packages/agentic/provider/src/makora/makora-glm-5-3.ts:32-39`), and the base class pins three
-//! zeros, which is why [`Pricing::free`] exists: eight of the thirty-two registered rows render
+//! zeros, which is why [`Pricing::free`] exists: eight of the thirty-three registered rows render
 //! `$0.0000` - the whole Nvidia family plus `merge/kimi-k2-6` publish no price list at all,
 //! and `token-router/ds4-free`, `vultr/ds4free` and `vultr/qfn-free` publish free tiers whose
 //! three rates are genuinely zero.

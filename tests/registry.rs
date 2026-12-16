@@ -229,8 +229,7 @@ fn artifact_labels(vault: &VaultConfig, vendor: &str, slot: &str) -> Vec<String>
 
 /// The 32 routing ids, sorted alphabetically by `id` - a deliberate deviation from the
 /// TypeScript's `privateClients` registration order, because `config/provider/**/*.json` carries no
-/// `order` field and file names are free-form. The single omission is `daytona/qwen3.8-27b`; the
-/// one row with no TypeScript counterpart is `token-router/ds4-free`.
+/// `order` field and file names are free-form. The single omission is `daytona/qwen3.8-27b`.
 #[test]
 fn a_the_table_carries_thirty_two_rows_sorted_by_id() {
     let ids: Vec<&str> = clients::CLIENTS.iter().map(|row| row.id).collect();
@@ -271,7 +270,7 @@ fn a_the_table_carries_thirty_two_rows_sorted_by_id() {
             "vultr/mimo-2-6",
             "vultr/qfn-free",
         ],
-        "thirty-two rows, sorted by id, and the TypeScript's thirty-two minus daytona plus token-router/ds4-free"
+        "thirty-two rows, sorted by id, and the TypeScript's thirty-three minus daytona"
     );
 
     assert_eq!(
@@ -435,7 +434,7 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
         row(
             "token-router/ds4-free",
             "Token Router",
-            "deepseek/deepseek-v4.1-flash-1017-free",
+            "deepseek/deepseek-v4.1-flash-1214-free",
             "token_router",
             Some("token_router_api_keys"),
             "token_router_api_endpoints",

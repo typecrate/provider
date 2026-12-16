@@ -1,7 +1,7 @@
 {
     "id": "token-router/ds4-free",
     "provider": "Token Router",
-    "model": "deepseek/deepseek-v4.1-flash-1017-free",
+    "model": "deepseek/deepseek-v4.1-flash-1214-free",
     "vault": {
         "vendor": "token_router",
         "credential_slot": "token_router_api_keys",

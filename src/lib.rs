@@ -105,7 +105,8 @@ pub mod accounting;
 // row, the payload rewrite, the 404 failover loop, and the discoverability gate.
 pub mod client;
 
-// The served model set itself - thirty-two rows in `registry.ts` order. Data only: every
+// The served model set itself - thirty-two rows in alphabetical-id order (the TypeScript's
+// registration order lives in `registry.ts`). Data only: every
 // behaviour lives in `client`, and the `ClientSpec` builder methods are declared here because
 // they are the row vocabulary.
 pub mod clients;

@@ -308,7 +308,7 @@ row except the two relays (`transport.rs:127-131`, `:593`).
 
 Every streaming chat row sends `stream_options: { include_usage: true }`, because without it no stream
 chunk carries usage and `outputTokenTotal` would freeze at 0. In TypeScript the rule is **per family,
-not in the base class**: 32 client files carry the identical
+not in the base class**: 33 client files carry the identical
 `stream_options: stream ? { include_usage: true } : undefined` (`find`/`grep` count on this pass;
 verified samples: `nvidia/nvidia-glm5-flash.ts:76`, `daytona/daytona-qwen3-8.ts:498`,
 `lightning/lightning-glm-5-3.ts:112`), and `model-class.ts` contains no `stream_options` at all. The
@@ -664,9 +664,10 @@ quietly re-litigate.
 whose upstream cannot exist until a sandbox boots, and its endpoint is a sandbox handle rather than a
 vault entry (`daytona_api_endpoints/STANDARD` is a placeholder URL). The TypeScript keeps it registered
 at `packages/agentic/provider/src/registry.ts:68` and pins it discoverable at
-`model-class.test.ts:311-315`. Consequence: `/models` answers 18 rows — the TypeScript's 13 minus
-Daytona plus the six Vultr rows this table enables (`model-class.test.ts:279`) and the free Token
-Router row it adds — and a caller routing `daytona/qwen3.8-27b` gets this port's 404. Porting it
+`model-class.test.ts:311-315`. Consequence: `/models` answers 18 rows — the TypeScript's 18 minus
+Daytona plus `vultr/glm-5.3-flash`, which this table enables and the TypeScript hides
+(`model-class.test.ts:279`) — and a caller routing `daytona/qwen3.8-27b` gets this port's 404. The
+free Token Router row is registered on both sides (`token-router/token-ds4free.ts`). Porting it
 means porting the sandbox substrate — a separate module row in `lib.rs`, not a new `ClientSpec`.
 
 **S2 Lightning.** Four clients, unregistered in TypeScript (`registry.ts`: the offering is disabled,

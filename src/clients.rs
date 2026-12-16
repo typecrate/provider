@@ -34,13 +34,11 @@
 //! DEVIATION (deliberate): the TypeScript's `privateClients` is in registration
 //! order. This table is alphabetical by id.
 //!
-//! ## The two rows this table does not carry, and the one it adds
+//! ## The rows this table does not carry
 //!
-//! DEVIATION (deliberate, recorded). The TypeScript registers thirty-two clients;
-//! this table carries thirty-two of its own - the TypeScript's thirty-two minus
-//! `daytona/qwen3.8-27b`, plus `token-router/ds4-free` (the free DeepSeek tier, a
-//! Token Router upstream with no TypeScript client). The two families this table
-//! does not carry are:
+//! DEVIATION (deliberate, recorded). The TypeScript registers thirty-three clients;
+//! this table carries thirty-two of its own - the TypeScript's thirty-three minus
+//! `daytona/qwen3.8-27b`. The two families this table does not carry are:
 //!
 //!   1. `daytona/qwen3.8-27b` (`daytona/daytona-qwen3-8.ts`, index 6) is OMITTED. Its
 //!      base URL does not exist until a GPU sandbox has booted - the TypeScript's own
@@ -58,8 +56,8 @@
 //!      translation adapter is likewise not ported here: it has no registered consumer
 //!      today, and inventing a row for it would change the discoverable set.
 //!
-//! Both omissions, and the row this table adds, are listed in `tests/registry.rs` as an
-//! explicit expected-diff against the TypeScript, so the gap is asserted rather than remembered.
+//! Both omissions are listed in `tests/registry.rs` as an explicit expected-diff against
+//! the TypeScript, so the gap is asserted rather than remembered.
 //!
 //! The registry refuses a row - with a problem list, not a panic - if a vault
 //! vendor or slot is missing, a pool is empty, a price is not a usable money

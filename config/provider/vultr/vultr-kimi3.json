@@ -1,0 +1,19 @@
+{
+    "id": "vultr/kimi3",
+    "provider": "Vultr",
+    "model": "kimi-k3.1-pro",
+    "vault": {
+        "vendor": "vultr",
+        "credential_slot": "vultr_api_keys",
+        "endpoint_slot": "vultr_api_endpoints"
+    },
+    "behavior": "chat-plain",
+    "pricing": {
+        "input": 0.9,
+        "cache_read": 0.25,
+        "output": 5
+    },
+    "enabled": true,
+    "reasoning_effort": "max",
+    "context_length": 262144
+}

@@ -144,9 +144,11 @@ reqwest = { version = "0.12", default-features = false, features = [
 # ("the binaries that need a multi-thread runtime add those features in their own wave
 # (services declares its own set)").
 #
-# The set is `packages/typecrate/services/Cargo.toml:71` minus `sync`: services needs
-# `tokio::sync` for its multi-listener shutdown channel and this bin has one listener and one
-# `select!`, so it does not ask for what it does not use.
+# The set is `packages/typecrate/services/Cargo.toml:71` plus `sync`: services needs
+# `tokio::sync` for its multi-listener shutdown channel, and this crate's monitor
+# (`src/monitor.rs`) needs `tokio::sync::broadcast` for the `/monitor` SSE fan-out. The feature
+# adds no PACKAGE - the lockfile graph is unchanged (and `sync` was already enabled transitively
+# by hyper-util under axum), so the sibling-lockfile subset rule still holds.
 #
 # NOT `full`, and that stays load-bearing for the offline rule above: tokio's `full` turns on
 # its optional `parking_lot` dependency, and `parking_lot`/`lock_api`/`parking_lot_core`/
@@ -165,6 +167,7 @@ tokio = { version = "1", features = [
     "net",
     "time",
     "signal",
+    "sync",
 ] }
 # `CancellationToken` for cancel safety (src/transport.rs): the caller's signal stops a
 # request before the head arrives, and dropping a stream cancels the upstream read.

@@ -64,6 +64,11 @@ acceptance letters they cite.
 9. **Open parity decisions** a later stage has to settle, not implement blind: whether a drained row
    should drop its credential header (the drain markers in `tests/clients.rs:1242` and
    `tests/registry.rs:1052`), and whether JSON-only `/stats` is the target shape or a stopgap.
+10. **R1 (done) — the traffic monitor.** `src/monitor.rs` + `serve::monitor`: a process-wide ring of
+   the latest 20 captured request/response pairs and the SSE stream at `GET /providers/private/v1/monitor`,
+   mounted `ANY` with `, port: 8800;` on BOTH hosts (the bin's router and the route bridge). A port
+   ADDITION with no TypeScript origin (README S9); the two POST surfaces capture into it as a side
+   effect of serving. Pinned by `tests/monitor.rs` (9) and the unit tests in `src/monitor.rs` (5).
 
 ## Decisions
 
@@ -484,6 +489,41 @@ formatting rules that are parity, not taste: `toFixed`'s tie rule for money
 over a round token count lands exactly on that boundary) and `en-US` thousands grouping
 (`serve.rs:1181-1204`); the stats sort is a code-unit compare over ids, which `Ord for str` already
 is (`serve.rs:1008-1011`, against TypeScript's `<`/`>` compare at `private-stats.ts:285`).
+
+### The monitor: a ring the UI reads, not a parity surface
+
+The monitor (`src/monitor.rs`, wave R1) is a port ADDITION — no TypeScript origin, README S9 — so
+its rules are decisions, not ports, and each is recorded where it is decided:
+
+- **The ring is the whole memory.** `MONITOR_CAPACITY` = 20 entries, FIFO-evicted, process-wide
+  (`Monitor::process`, one `OnceLock` for both hosts, exactly like `serve::process_state`), never
+  persisted. The UI's "closing and reopening resets the memory" falls out of the ring being
+  per-PROCESS: the buffer survives a UI reconnect, and a restart starts empty.
+- **What is captured.** One entry per request that reaches ROUTING — both model 404s, a forwarded
+  (or constant) upstream failure, the settled JSON, and the stream's terminal frame (clean exhaustion
+  or the classified error frame; the relay settles in both arms of `poll_next`). The three pre-parse
+  refusals (verb miss, 503 readiness, unreadable/`null` body) are gate chatter, not traffic, and are
+  not captured — `serve::completion`'s capture points mark the boundary.
+- **The stream's `response` is TEXT.** Each relayed chunk's re-serialised payload (`Relay::record`),
+  newline-joined, cut at `MONITOR_BODY_CAP` while the stream runs (`text_truncated` says so even
+  though the stored text is within the cap). A stream that died before its first chunk carries the
+  classified frame's payload instead (`Relay::settle`'s `error_payload` half). The JSON path stores
+  the completion `Value`.
+- **The cap is per side, one flag.** A side past `MONITOR_BODY_CAP` (64 KiB) becomes its text, cut
+  at a char boundary (`cap_value`/`truncate_bytes`); `truncated` is the OR of both sides and the
+  relay's own cut fact. An unparseable request is captured as its raw body text
+  (`serve::completion`'s `request_capture`).
+- **The fan-out is per-subscriber `mpsc`, not broadcast.** Unbounded on purpose (a UI that stops
+  reading must not slow a completion), pruned on send failure, and the stream dedupes by entry id
+  because it subscribes BEFORE it snapshots (`MonitorStream::last_id`). `tokio/sync` was already on
+  in the graph (hyper-util under axum); `Cargo.toml` now also names it directly because the monitor
+  uses it — no package enters the lockfile, so the sibling subset rule is untouched.
+- **The stream has no readiness gate.** An empty ring is an honest snapshot; a UI that reconnected
+  on 503 would lose the live tail while the vault was being fixed. The headers are the `streamSSE`
+  pair (`serve::monitor`), and the gateway's `Access-Control-Allow-Origin: *` is what a cross-origin
+  `EventSource` needs — verified on the wire by `tests/monitor.rs`, not assumed.
+- **RFC3339 without a date crate.** `rfc3339`/`civil_from_days` are Hinnant's algorithm; the test
+  constants were checked against `date -u -d`. Whole seconds, `Z` suffix.
 
 ### The route bridge
 

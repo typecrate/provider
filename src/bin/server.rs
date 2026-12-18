@@ -171,6 +171,10 @@ WHERE IT ANSWERS:
     ANY  /providers/private/v1/responses
     ANY  /providers/private/v1/models
     ANY  /providers/private/v1/stats
+    ANY  /providers/private/v1/monitor         SSE stream of the latest captured request/
+                                               response pairs: one snapshot event, then one
+                                               entry event per pair. In-memory ring, 20
+                                               entries, process lifetime, never persisted.
     GET  /health                  {\"ok\":true,\"service\":...,\"version\":...}
                                   - this process only; the typecrate-services
                                   gateway does not mount it.
@@ -576,6 +580,7 @@ pub(crate) fn router() -> Router<Arc<serve::ServeState>> {
         .route(serve::RESPONSES_ROUTE, any(responses))
         .route(serve::MODELS_ROUTE, any(models))
         .route(serve::STATS_ROUTE, any(stats))
+        .route(serve::MONITOR_ROUTE, any(monitor))
         .route(HEALTH_PATH, get(health))
         .layer(DefaultBodyLimit::disable())
         .layer(middleware::from_fn(serve::gateway))
@@ -602,6 +607,13 @@ async fn models(State(state): State<Arc<serve::ServeState>>, request: Request) -
 /// `ANY /providers/private/v1/stats`, both verbs - see [`serve::stats`].
 async fn stats(State(state): State<Arc<serve::ServeState>>, request: Request) -> Response {
     serve::stats(&state, request).await
+}
+
+/// `ANY /providers/private/v1/monitor` - the traffic monitor stream - see [`serve::monitor`]. The
+/// state is deliberately NOT taken: the ring is process-wide by contract, so this adapter is the
+/// one handler on this router that needs nothing from `with_state`'s type.
+async fn monitor(request: Request) -> Response {
+    serve::monitor(request).await
 }
 
 /// `GET /health` - `{ok, service, version}`, `200` unconditionally. See

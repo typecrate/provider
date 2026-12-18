@@ -85,7 +85,14 @@ pub async fn stats(request: Request) -> Response {
     typecrate_provider::serve::stats(typecrate_provider::serve::process_state(), request).await
 }
 
-// The one place the four mounts are written: path first, `ANY` inside that path's handler group,
+/// `ANY /providers/private/v1/monitor` — the traffic monitor stream (`@loadscript/provider`'s
+/// UI reads it; there is NO TypeScript origin, it is a port addition). No `process_state()` here:
+/// the ring is process-wide by contract and the stream needs no registry to answer.
+pub async fn monitor(request: Request) -> Response {
+    typecrate_provider::serve::monitor(request).await
+}
+
+// The one place the mounts are written: path first, `ANY` inside that path's handler group,
 // then the `, port:` trailer that says which listener the group serves. `ANY` has no
 // `axum::routing::MethodFilter` constant, so the `service_routes!` macro routes it through
 // `axum::routing::any` and lists it as the literal `"ANY"`
@@ -93,11 +100,13 @@ pub async fn stats(request: Request) -> Response {
 // generated from these same tokens, so it cannot disagree with the router.
 //
 // The trailer is per GROUP (the health sample shows both spellings side by side: the same path with
-// and without `port: 8010`), so all four groups carry it — the TypeScript puts
-// `port: PRIVATE_PROVIDER_PORT` on all four route objects, and a group that omitted it
-// here would quietly merge into the services default listener instead. `8800` is written as a literal
-// because the macro grammar is `, port: <literal>` and a route file cannot name a constant it did not
-// define; `packages/typecrate/provider/tests/routes.rs` pins `serve::PROVIDER_PORT` to that same
+// and without `port: 8010`), so all five groups carry it — the TypeScript puts
+// `port: PRIVATE_PROVIDER_PORT` on all four route objects, and the monitor group is this port's
+// own addition (no TypeScript origin), declared on the SAME listener so the UI dials one origin.
+// A group that omitted the trailer here would quietly merge into the services default listener
+// instead. `8800` is written as a literal because the macro grammar is `, port: <literal>` and a
+// route file cannot name a constant it did not define;
+// `packages/typecrate/provider/tests/routes.rs` pins `serve::PROVIDER_PORT` to that same
 // number, so the two spellings cannot drift.
 crate::service_routes! {
     "/providers/private/v1/chat/completions" => {
@@ -114,5 +123,9 @@ crate::service_routes! {
 
     "/providers/private/v1/stats" => {
         ANY: stats, "Report provider token stats, or reset one model's stats";
+    }, port: 8800;
+
+    "/providers/private/v1/monitor" => {
+        ANY: monitor, "Stream the latest captured request/response pairs";
     }, port: 8800;
 }

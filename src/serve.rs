@@ -1,8 +1,9 @@
-//! The four provider service routes: request validation, SSE assembly, JSON envelopes, counters.
+//! The five provider service routes: request validation, SSE assembly, JSON envelopes, counters,
+//! and the request/response monitor stream.
 //!
 //! # Typecrate port - source lineage
 //!
-//! One module, four handlers, each with one TypeScript origin. The paths are kept VERBATIM, so a
+//! One module, five handlers. Four have one TypeScript origin each; the paths are kept VERBATIM, so a
 //! caller of the deployed TypeScript surface changes nothing but the port:
 //!
 //! | Rust handler         | Mount                                         | TypeScript origin                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -11,6 +12,7 @@
 //! | [`responses`]        | `POST /providers/private/v1/responses`        | `runtime/endpoint/provider/private/responses/{service-route.ts,private-responses.ts}` - the local model gate (`:70-83`), `toResponsesStream` (`:56-65`), the 404 failover loop and its terminal condition (`:106-121`, `:133-147`) |
 //! | [`models`]           | `GET /providers/private/v1/models`            | `runtime/endpoint/provider/private/models/service-route.ts:15-48` - the `{object:"list", data:[…]}` envelope and its literals (`created: 1677610602`, `owned_by: "localhost"`, `context_length: 262_144`), the `isDiscoverable` filter, the order-preserving projection |
 //! | [`stats`]            | `GET` + `POST /providers/private/v1/stats`    | `runtime/endpoint/provider/private/stats/{service-route.ts,private-stats.ts}` - `collectStats` (`:197-341`, the row shape and the `totals` roll-up) and `privateStatsReset` (`:1063-1090`, the `?id=` reset and its three status codes) |
+//! | [`monitor`]          | `GET /providers/private/v1/monitor`           | NONE - a port ADDITION (the `@loadscript/provider` UI's traffic monitor). No TypeScript surface answers a traffic stream; the ring, the entry shape and the SSE dialect are this crate's own contract, owned by [`crate::monitor`]. It captures the two POST surfaces' traffic as a side effect of serving them (see the capture rules in [`crate::monitor`]) and needs no vault readiness to stream. |
 //!
 //! The verb-dispatch half of the contract belongs to the gateway, not to the handler file:
 //! `asServiceHandler` (`packages/underload/service/src/server/handler.ts:38-46`) answers a verb the
@@ -138,6 +140,7 @@ use serde_json::{Map, Value, json};
 use crate::accounting::{Counters, Totals};
 use crate::client::{ModelClient, UpstreamAnswer};
 use crate::error::{flatten_error_detail, redact_secrets};
+use crate::monitor::{CapturedResponse, Monitor, MonitorTap};
 use crate::registry::Registry;
 use crate::sse::{DONE_FRAME, data_frame};
 use crate::transport::{ResponseOrStream, TransportFailure, UpstreamStream};
@@ -161,6 +164,12 @@ pub const MODELS_ROUTE: &str = "/providers/private/v1/models";
 
 /// `stats/service-route.ts:23`: `` `${BASE_URL}/stats` ``, served for both `GET` and `POST`.
 pub const STATS_ROUTE: &str = "/providers/private/v1/stats";
+
+/// `GET /providers/private/v1/monitor` - the request/response monitor stream (R1, a port
+/// ADDITION the TypeScript surface has no counterpart for): one `snapshot` event of the
+/// process-wide ring, then one `entry` event per captured pair. Contract lives in
+/// [`crate::monitor`]; the route file and the bin's router mount the same constant.
+pub const MONITOR_ROUTE: &str = "/providers/private/v1/monitor";
 
 /// The listener these four groups declare.
 ///
@@ -604,13 +613,21 @@ fn unavailable(reason: &Unavailable) -> Response {
 /// set, which `tests/transport.rs::axum_sse_response_needs_no_sse_feature` proves end to end. That
 /// is also why `packages/typecrate/services` does not have to grow one - it declares `json,query,ws`
 /// and compiles this module into its own binary.
-fn sse(stream: UpstreamStream, endpoint: &'static str, log: RequestLog) -> Response {
+///
+/// `tap` is the monitor capture this stream settles with: the relay accumulates the relayed text
+/// and emits the ring entry when the stream terminates (see [`crate::monitor`]'s capture rules).
+fn sse(
+    stream: UpstreamStream,
+    endpoint: &'static str,
+    log: RequestLog,
+    tap: MonitorTap,
+) -> Response {
     // The head is about to be committed, so this is the last point where the request is still
     // describable as "alive and not yet producing". Debug-level on purpose: the operator switches to
     // `RUST_LOG=typecrate_provider=debug` precisely to find a stream that never produced a chunk.
     log.stream_opened(endpoint);
 
-    let body = Body::from_stream(Relay::new(stream, endpoint, log));
+    let body = Body::from_stream(Relay::new(stream, endpoint, log, tap));
 
     // A builder that cannot fail: the two header values are validated statics and the status is a
     // literal. The fallback keeps the total without an `expect`.
@@ -760,10 +777,24 @@ struct Relay {
     opened: Instant,
     /// Set on the first upstream chunk, so the flight line is printed once and not per frame.
     delivered: bool,
+    /// The monitor capture this stream settles with (surface, model, request, start).
+    tap: MonitorTap,
+    /// The accumulated relayed text: each chunk's re-serialised payload, newline-joined. Cut at
+    /// [`crate::monitor::MONITOR_BODY_CAP`] while the stream runs, so a long stream cannot grow
+    /// the ring entry without bound.
+    text: String,
+    /// Set when the cut above happened, so the entry's `truncated` says so even though the stored
+    /// text is itself within the cap.
+    text_truncated: bool,
 }
 
 impl Relay {
-    fn new(upstream: UpstreamStream, endpoint: &'static str, log: RequestLog) -> Self {
+    fn new(
+        upstream: UpstreamStream,
+        endpoint: &'static str,
+        log: RequestLog,
+        tap: MonitorTap,
+    ) -> Self {
         Self {
             upstream,
             endpoint,
@@ -771,7 +802,58 @@ impl Relay {
             finished: false,
             opened: Instant::now(),
             delivered: false,
+            tap,
+            text: String::new(),
+            text_truncated: false,
         }
+    }
+
+    /// Accumulates one relayed chunk's payload into the monitor text. A serialised chunk is pure
+    /// ASCII (`serde_json` escapes non-ASCII), so the cap is a plain byte bound; once the cut
+    /// happens the accumulator stops, and the flag says the entry was cut.
+    fn record(&mut self, chunk: &Value) {
+        if self.text_truncated {
+            return;
+        }
+
+        let piece = serde_json::to_string(chunk).unwrap_or_else(|_| "null".to_owned());
+        let separator = if self.text.is_empty() { 0 } else { 1 };
+
+        if self.text.len() + separator + piece.len() > crate::monitor::MONITOR_BODY_CAP {
+            self.text_truncated = true;
+
+            return;
+        }
+
+        if separator == 1 {
+            self.text.push('\n');
+        }
+        self.text.push_str(&piece);
+    }
+
+    /// Settles the monitor entry: the stream's terminal frame is the entry's moment, because the
+    /// ring's `response` for a stream IS the accumulated text. `error_payload` is `Some` on the
+    /// failure arm only - a stream that died before its first chunk has no text to show, and the
+    /// classified frame's payload is the honest thing for the monitor to carry. The head was
+    /// committed before either arm runs, so the status is the 200 the caller already has.
+    fn settle(&self, error_payload: Option<&Value>) {
+        let text = if self.text.is_empty() {
+            error_payload
+                .map(|payload| serde_json::to_string(payload).unwrap_or_else(|_| "null".to_owned()))
+                .unwrap_or_default()
+        } else {
+            self.text.clone()
+        };
+
+        Monitor::process().capture(
+            self.tap.surface,
+            &self.tap.model,
+            StatusCode::OK.as_u16(),
+            self.tap.started.elapsed(),
+            self.tap.request.clone(),
+            CapturedResponse::Text(text),
+            self.text_truncated,
+        );
     }
 }
 
@@ -797,6 +879,10 @@ impl Stream for Relay {
                     this.log.first_chunk(this.endpoint, this.opened);
                 }
 
+                // The monitor accumulates what the frame carries - the same re-serialised value,
+                // so the ring's text is the payload stream minus the `data: ` framing.
+                this.record(&chunk);
+
                 Poll::Ready(Some(Ok(Bytes::from(data_frame(&chunk)))))
             }
             Poll::Ready(Some(Err(failure))) => {
@@ -815,14 +901,20 @@ impl Stream for Relay {
 
                 this.finished = true;
 
-                Poll::Ready(Some(Ok(Bytes::from(data_frame(
-                    &failure.payload(Some(this.endpoint)),
-                )))))
+                let payload = failure.payload(Some(this.endpoint));
+
+                // The entry settles with the frame: whatever text had arrived is the response, and
+                // a stream that died before its first chunk carries the classified payload instead.
+                this.settle(Some(&payload));
+
+                Poll::Ready(Some(Ok(Bytes::from(data_frame(&payload)))))
             }
             Poll::Ready(None) => {
-                // Clean exhaustion: the line first, then the sentinel, then nothing.
+                // Clean exhaustion: the line first, then the sentinel, then nothing. The monitor
+                // entry settles here too - the accumulated text IS the response the caller saw.
                 this.log.emit();
                 this.finished = true;
+                this.settle(None);
 
                 Poll::Ready(Some(Ok(Bytes::from(DONE_FRAME))))
             }
@@ -1087,7 +1179,16 @@ pub async fn responses(state: &ServeState, request: Request) -> Response {
 
 /// The handler body both POST surfaces share, because the two TypeScript handlers differ only in
 /// which client entry point they call and in which folder name an error frame reports.
+///
+/// The monitor capture hangs off the points the ring's rules name (see [`crate::monitor`]): the
+/// request side is fixed at the parse (the parsed document, or the raw text when it did not parse),
+/// and every verdict from routing onward captures - both 404s, the upstream failure, the settled
+/// completion, and the stream via its [`MonitorTap`]. The three pre-parse refusals (verb miss,
+/// readiness, unreadable/`null` body) do not: the ring is traffic, not gate chatter.
 async fn completion(state: &ServeState, request: Request, endpoint: &'static str) -> Response {
+    let started = Instant::now();
+    let surface = monitor_surface(endpoint);
+
     // (1) The verb test belongs to the handler, because the mount is `ANY` - that is what keeps the
     // TypeScript's `400 {"error":"handler not found"}` instead of axum's body-less 405.
     if request.method() != Method::POST {
@@ -1177,6 +1278,15 @@ async fn completion(state: &ServeState, request: Request, endpoint: &'static str
         }
     };
 
+    // The monitor's REQUEST side, fixed at the parse: the parsed document for every shape that
+    // parsed (the folded empty object included - it is what the fold produced), and the raw body
+    // TEXT for the one shape that did not. Cloned here because `document` is borrowed by the model
+    // lookup and moved into the upstream call below.
+    let request_capture: Value = match shape {
+        BodyShape::NotJson => Value::String(String::from_utf8_lossy(&bytes).into_owned()),
+        _ => document.clone(),
+    };
+
     // (4) Routing. The key is `body.model` matched against the row id with NO discoverability
     // filter: a hidden row stays routable, which is what makes `enabled` a catalog switch and not a
     // routing switch (`crate::registry::Registry::find`). TWO 404s live here and they are kept apart
@@ -1194,14 +1304,33 @@ async fn completion(state: &ServeState, request: Request, endpoint: &'static str
     let Some(requested) = document.get("model").and_then(Value::as_str) else {
         warn_missing_model_field(endpoint, shape, &document, bytes.len());
 
+        let refusal = json!({ "error": MISSING_MODEL_FIELD_MESSAGE });
+        Monitor::process().capture(
+            surface,
+            "",
+            StatusCode::NOT_FOUND.as_u16(),
+            started.elapsed(),
+            request_capture,
+            CapturedResponse::Json(refusal.clone()),
+            false,
+        );
+
         return error(StatusCode::NOT_FOUND, MISSING_MODEL_FIELD_MESSAGE);
     };
 
     let Some(client) = registry.find(requested) else {
-        return error(
-            StatusCode::NOT_FOUND,
-            format!("Model '{requested}' not found"),
+        let message = format!("Model '{requested}' not found");
+        Monitor::process().capture(
+            surface,
+            requested,
+            StatusCode::NOT_FOUND.as_u16(),
+            started.elapsed(),
+            request_capture,
+            CapturedResponse::Json(json!({ "error": message.clone() })),
+            false,
         );
+
+        return error(StatusCode::NOT_FOUND, message);
     };
 
     // (5) The upstream call. The client owns the rewrite, the accounting and the 404 failover loop,
@@ -1211,7 +1340,22 @@ async fn completion(state: &ServeState, request: Request, endpoint: &'static str
     // say which relay served THIS request while other requests are in flight.
     let answer = match client.create_tracked(&document).await {
         Ok(answer) => answer,
-        Err(failure) => return upstream_throw(endpoint, &failure),
+        Err(failure) => {
+            // A pre-stream failure is traffic too: the entry carries the forwarded status (or the
+            // gateway's constant) and the exact refusal body the caller received.
+            let (status, refusal) = upstream_failure(endpoint, &failure);
+            Monitor::process().capture(
+                surface,
+                requested,
+                status.as_u16(),
+                started.elapsed(),
+                request_capture,
+                CapturedResponse::Json(refusal.clone()),
+                false,
+            );
+
+            return json(status, refusal);
+        }
     };
 
     // The attribution comes from the answer, i.e. from the pin this request dialled with, at the
@@ -1229,9 +1373,40 @@ async fn completion(state: &ServeState, request: Request, endpoint: &'static str
             // The settled case: the line, then the completion document verbatim (`:201-225`).
             log.emit();
 
+            Monitor::process().capture(
+                surface,
+                requested,
+                StatusCode::OK.as_u16(),
+                started.elapsed(),
+                request_capture,
+                CapturedResponse::Json(completion.clone()),
+                false,
+            );
+
             json(StatusCode::OK, completion)
         }
-        ResponseOrStream::Stream(stream) => sse(stream, endpoint, log),
+        ResponseOrStream::Stream(stream) => sse(
+            stream,
+            endpoint,
+            log,
+            MonitorTap {
+                surface,
+                model: requested.to_owned(),
+                request: request_capture,
+                started,
+            },
+        ),
+    }
+}
+
+/// The monitor entry's `endpoint` value for one POST surface: the mount's PATH suffix
+/// (`chat/completions` / `responses`), which is the spelling the entry-shape contract names - not
+/// the route folder name the log lines use (`chat-completion`), which is hyphenated and folder-shaped.
+fn monitor_surface(endpoint: &'static str) -> &'static str {
+    if endpoint == CHAT_COMPLETIONS_ENDPOINT {
+        "chat/completions"
+    } else {
+        "responses"
     }
 }
 
@@ -1524,6 +1699,46 @@ fn stats_totals(counters: &Counters, total_cost: f64) -> Value {
     );
 
     Value::Object(totals)
+}
+
+// ---------------------------------------------------------------------------
+// `GET /monitor` - the request/response stream
+// ---------------------------------------------------------------------------
+
+/// `GET /providers/private/v1/monitor` - the traffic monitor the `@loadscript/provider` UI reads.
+///
+/// One `snapshot` event of the process-wide ring (newest last), then one `entry` event per newly
+/// captured pair, then `: ping` comments while idle - the connection stays open until the client
+/// drops. The ring, the entry shape and the stream dialect are [`crate::monitor`]'s; this handler is
+/// only the verb gate and the headers, and the headers are the `streamSSE` pair this module already
+/// writes for the relay's streams (`Content-Type: text/event-stream`, `Cache-Control: no-cache`) -
+/// `Connection`/`Transfer-Encoding` belong to hyper for a streamed HTTP/1.1 body, as in [`sse`].
+///
+/// DEVIATIONS, deliberate and recorded:
+///   * NO readiness gate: the stream answers even while the vault is unavailable, because an empty
+///     ring is an honest snapshot and a UI that reconnects on 503 would lose the live tail. The
+///     capture side needs a registry to produce entries; the stream side needs nothing.
+///   * ANY mount + in-handler verb gate, like the other four: a non-`GET` gets the gateway's
+///     `400 {"error":"handler not found"}` rather than axum's 405, so both hosts answer identically
+///     and the `service_routes!` grammar's `ANY` groups stay uniform.
+///   * CORS is the gateway layer's existing wildcard (`Access-Control-Allow-Origin: *` on every
+///     response, [`with_gateway_headers`]), which is exactly what a cross-origin `EventSource` -
+///     the GitHub Pages UI against a container origin - needs for a simple GET; no change there.
+pub async fn monitor(request: Request) -> Response {
+    if request.method() != Method::GET {
+        return error(StatusCode::BAD_REQUEST, HANDLER_NOT_FOUND);
+    }
+
+    let body = Body::from_stream(crate::monitor::monitor_stream());
+
+    // A builder that cannot fail: the two header values are validated statics and the status is a
+    // literal. The fallback keeps the total without an `expect`, as everywhere here.
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, SSE_CONTENT_TYPE)
+        .header(header::CACHE_CONTROL, SSE_CACHE_CONTROL)
+        .body(body)
+        .unwrap_or_else(|_| error(StatusCode::OK, INTERNAL_ERROR))
 }
 
 // ---------------------------------------------------------------------------
@@ -1849,7 +2064,11 @@ fn hex_value(byte: u8) -> Option<u8> {
 /// both redacted at their source (`crate::error::StreamFailure` and
 /// [`crate::error::TransportError`]), plus the failure kind - and the attempt ledger names endpoints
 /// and relay labels only, never a credential value.
-fn upstream_throw(endpoint: &str, failure: &TransportFailure) -> Response {
+///
+/// The verdict comes back as the (status, `{error: …}`) pair rather than a built `Response` so the
+/// caller can capture the same pair into the monitor ring before answering it - the entry and the
+/// wire carry one document, not two.
+fn upstream_failure(endpoint: &str, failure: &TransportFailure) -> (StatusCode, Value) {
     tracing::error!(
         target: "typecrate_provider::serve",
         "request error in {}: {} ({})",
@@ -1859,7 +2078,10 @@ fn upstream_throw(endpoint: &str, failure: &TransportFailure) -> Response {
     );
 
     let Some(status) = failure.status() else {
-        return error(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL_ERROR);
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({ "error": INTERNAL_ERROR }),
+        );
     };
 
     // The detail is the upstream's own message (or its raw text / JSON body) after
@@ -1867,9 +2089,9 @@ fn upstream_throw(endpoint: &str, failure: &TransportFailure) -> Response {
     // that names the status and the no-body condition.
     let detail = failure.error().detail();
     if detail.is_empty() {
-        error(status, failure.message())
+        (status, json!({ "error": failure.message() }))
     } else {
-        error(status, detail)
+        (status, json!({ "error": detail }))
     }
 }
 

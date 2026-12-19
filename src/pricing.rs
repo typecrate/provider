@@ -8,7 +8,7 @@
 //! `packages/agentic/provider/src/makora/makora-glm-5-3.ts:32-39`), and the base class pins three
 //! zeros, which is why [`Pricing::free`] exists: eight of the thirty-three registered rows render
 //! `$0.0000` - the whole Nvidia family plus `merge/kimi-k2-6` publish no price list at all,
-//! and `token-router/ds4-free`, `vultr/ds4free` and `vultr/qfn-free` publish free tiers whose
+//! and `token/ds4-free`, `vultr/ds4free` and `vultr/qfn-free` publish free tiers whose
 //! three rates are genuinely zero.
 //!
 //! Consumers, pinned against the real files rather than paraphrase:

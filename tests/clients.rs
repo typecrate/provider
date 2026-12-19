@@ -841,10 +841,12 @@ async fn stream_options_reaches_only_a_streaming_request_that_needs_it() {
     assert_eq!(sent[1].get("stream_options"), None, "absent, not null");
 }
 
-/// `merge-glm-5-3-flash.ts:87` and `merge-gpt-6-1-sol.ts:101` inject `vendor` AFTER the spread, so a
-/// caller cannot bypass the gateway's routing contract by sending its own. Both spellings the row can
-/// emit are pinned by name here, so a renamed `RoutingVendor::as_str` arm (`client.rs:203-211`) is a
-/// test failure rather than a wrong routing header.
+/// The routed shape the removed Merge family defined (`merge-glm-5-3-flash.ts:87` and
+/// `merge-gpt-6-1-sol.ts:101` injected `vendor` AFTER the spread, so a caller could not bypass the
+/// gateway's routing contract by sending its own). No live row carries the shape today - the
+/// Merge rows are gone - so both rows are built here, and both spellings are pinned by name so a
+/// renamed `RoutingVendor::as_str` arm (`client.rs:233-241`) is a test failure rather than a wrong
+/// routing header.
 #[tokio::test]
 async fn a_routed_row_overwrites_the_callers_vendor() {
     let (address, upstream) = provider(vec![
@@ -852,7 +854,7 @@ async fn a_routed_row_overwrites_the_callers_vendor() {
         Reply::Json(StatusCode::OK, completion(1)),
     ])
     .await;
-    let spec = row("merge/glm-5.3-flash").routed(RoutingVendor::Pareto);
+    let spec = row("test/routed-pareto").routed(RoutingVendor::Pareto);
     let client = client_with_pool(spec, &address, keyed(&["k1"]));
 
     ok_json(
@@ -861,10 +863,11 @@ async fn a_routed_row_overwrites_the_callers_vendor() {
     )
     .await;
 
-    // The `openai` spelling, i.e. the `merge-gpt-6-1-sol.ts:101` / `merge-gpt-6-luna.ts:99` rows:
-    // `client.rs:975` writes `document['vendor'] = vendor.as_str()`, and `client.rs:209` maps the
-    // `OpenAI` variant to exactly `"openai"`. Same caller-supplied override, same replacement.
-    let sol = row("merge/gpt-6.1-sol").routed(RoutingVendor::OpenAI);
+    // The `openai` spelling, i.e. what the removed `merge-gpt-6-1-sol.ts:101` /
+    // `merge-gpt-6-luna.ts:99` rows emitted: `client.rs:1225` writes
+    // `document['vendor'] = vendor.as_str()`, and `client.rs:239` maps the `OpenAI` variant to
+    // exactly `"openai"`. Same caller-supplied override, same replacement.
+    let sol = row("test/routed-openai").routed(RoutingVendor::OpenAI);
     let sol_client = client_with_pool(sol, &address, keyed(&["k1"]));
 
     ok_json(
@@ -937,8 +940,9 @@ async fn a_default_effort_replaces_absent_null_and_empty_but_not_none() {
     );
 }
 
-/// The three GPT-family rows are the ONLY ones that treat `'none'` as "not provided"
-/// (`merge-gpt-6-1-sol.ts:92`, `merge-gpt-6-luna.ts:90`, `token-router-sol.ts:74`).
+/// The `token/sol` row is the ONLY one that treats `'none'` as "not provided"
+/// (`token-sol.ts:74`; the two Merge GPT siblings that shared the clause -
+/// `merge-gpt-6-1-sol.ts:92`, `merge-gpt-6-luna.ts:90` - were removed with the Merge provider).
 #[tokio::test]
 async fn a_row_that_coerces_none_sends_its_default_instead() {
     let (address, upstream) = provider(vec![
@@ -947,7 +951,7 @@ async fn a_row_that_coerces_none_sends_its_default_instead() {
     ])
     .await;
 
-    let spec = row("merge/gpt-6-luna").effort_with_none("medium");
+    let spec = row("token/sol").effort_with_none("medium");
     let client = client_with_pool(spec, &address, keyed(&["k1"]));
 
     ok_json(
@@ -1442,7 +1446,7 @@ async fn a_drained_row_stays_routable_and_keeps_its_last_credential() {
 }
 
 /// A `ChatPlain` row has no failover axis at all: one attempt, the pool head, and the 404
-/// propagates (`override switchBaseUrl() { return false }` in every merge/vultr/sail/token-router
+/// propagates (`override switchBaseUrl() { return false }` in every vultr/sail/token
 /// file).
 #[tokio::test]
 async fn a_plain_row_never_rotates() {
@@ -1452,7 +1456,7 @@ async fn a_plain_row_never_rotates() {
     )])
     .await;
 
-    let client = client_with_pool(row("merge/glm-5.3"), &address, keyed(&["k1", "k2"]));
+    let client = client_with_pool(row("vultr/glm-5.3"), &address, keyed(&["k1", "k2"]));
 
     let failure = client
         .create(&json!({ "model": "x", "stream": false }))

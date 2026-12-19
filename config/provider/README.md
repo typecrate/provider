@@ -18,13 +18,12 @@ One folder per provider, named after the `id` prefix:
 
 ```
 config/provider/
-  local/          local-strata.json, local-basalt.json
+  local/          local-strata.json, local-basalt.json, local-mistral.json, local-muse.json, local-qwen.json
   makora/         makora-glm5.json, makora-ds4-flash.json, makora-glm5-flash.json
-  merge/          merge-glm5.json, merge-glm5-flash.json, …
   nvidia/         nvidia-glm5.json, nvidia-kimi3.json, …
   open-router/    open-router-glm5-flash.json
   sail/           sail-glm5.json, sail-kimi3.json, …
-  token-router/   token-router-glm5.json, …
+  token/          glm5.json, …
   vultr/          vultr-glm5.json, …
 ```
 
@@ -67,7 +66,7 @@ is the alphabetical order of `id`.
 | `id` | yes | Routing/catalog id, `<provider>/<model>`. Unique. Row order is the alphabetical order of this field. |
 | `provider` | yes | Display name printed by `/stats` and the request log. |
 | `model` | yes | Upstream wire model, clamped into every request. May differ from `id`'s model. |
-| `vault.vendor` | yes | Vault vendor id (`vultr`, `token_router`, …). |
+| `vault.vendor` | yes | Vault vendor id (`vultr`, `token`, …). |
 | `vault.credential_slot` | yes, except keyless | Vault credential slot, ending in `_api_keys`. `null` for a keyless relay. |
 | `vault.endpoint_slot` | yes | Vault endpoint slot, ending in `_api_endpoints`. |
 | `behavior` | yes | `chat-plain`, `chat-routed`, `chat-credential-drain`, `chat-keyless-relay`. |
@@ -76,7 +75,7 @@ is the alphabetical order of `id`.
 | `pricing` | no | USD per ONE MILLION tokens. Omit for a row with no published rates (renders `$0.0000`). |
 | `enabled` | no (default `true`) | `false` keeps the row routable by id but removes it from `/models`. |
 | `reasoning_effort` | no | Default injected when the caller sends none. |
-| `coerce_none_effort` | no (default `false`) | Treat an explicit `'none'` as "not provided" and inject `reasoning_effort` (the three GPT-family rows). |
+| `coerce_none_effort` | no (default `false`) | Treat an explicit `'none'` as "not provided" and inject `reasoning_effort` (the `token/sol` row). |
 | `output_cap` | no | Rewrite the request's `max_tokens` to this value (local relays: 32768). |
 | `usage_option` | no (default `true`) | `false` stops injecting `stream_options.include_usage`. |
 | `context_length` | no (default `262144`) | The number `/models` advertises. |

@@ -15,7 +15,7 @@
 //! into the JavaScript bundle at build time, so a TS build that ships without them ships
 //! nothing. A Rust build has no such specifier. It reads ONE document that
 //! `yarn workspace @config/vault export -- --consumer agentic-provider` wrote, and the
-//! document is the whole interface: 11 vendors / 20 slots / 51 entries in the
+//! document is the whole interface: 13 vendors / 21 slots / 106 entries in the
 //! `agentic-provider` scope. That is why the loader, not a code generator, is the first
 //! module of this crate - every later module (transport, clients, routes) reads pools
 //! through it.
@@ -258,7 +258,7 @@ impl VaultSlotKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VaultNesting {
-    /// Every entry is a `{ label, value, validity }` leaf. All 20 slots of the
+    /// Every entry is a `{ label, value, validity }` leaf. All 21 slots of the
     /// `agentic-provider` scope are flat.
     #[default]
     Flat,
@@ -740,7 +740,7 @@ impl VaultConfig {
     }
 
     /// Total entries in the document, group entries and their children both counted
-    /// (51 leaves for the `agentic-provider` artifact).
+    /// (106 leaves for the `agentic-provider` artifact).
     #[must_use]
     pub fn entry_count(&self) -> usize {
         self.vendors
@@ -1593,7 +1593,7 @@ mod tests {
 
     // -- the live artifact ---------------------------------------------------------
 
-    /// The contract's own numbers for this scope: 11 vendors / 20 slots / 51 leaves / 9
+    /// The contract's own numbers for this scope: 13 vendors / 21 slots / 106 leaves / 8
     /// secret slots, registry order, and the emitted key order this crate's structs depend
     /// on. Values are never asserted (they are credentials); counts, ids and classes are.
     #[test]
@@ -1606,32 +1606,34 @@ mod tests {
         assert_eq!(config.package(), "@config/vault");
         assert_eq!(config.consumers(), ["agentic-provider".to_owned()]);
 
-        // `knowledge.md` "Scope guarantee 2": exactly the 11 vendors of the scope, in
+        // `knowledge.md` "Scope guarantee 2": exactly the 13 vendors of the scope, in
         // registry order.
         let vendor_ids: Vec<&str> = config.vendors().iter().map(VaultVendor::id).collect();
         assert_eq!(
             vendor_ids,
             [
                 "basalt",
+                "mistral",
+                "muse",
+                "qwen",
                 "daytona",
                 "lightning",
                 "makora",
-                "merge",
                 "nvidia",
                 "open_router",
                 "sail",
                 "strata",
-                "token_router",
+                "token",
                 "vultr"
             ]
         );
 
-        assert_eq!(config.vendor_count(), 11);
-        assert_eq!(config.slot_count(), 20);
-        assert_eq!(config.entry_count(), 51);
-        assert_eq!(config.secret_slot_count(), 9);
-        assert_eq!(config.credential_slots().count(), 9);
-        assert_eq!(config.endpoint_slots().count(), 11);
+        assert_eq!(config.vendor_count(), 13);
+        assert_eq!(config.slot_count(), 21);
+        assert_eq!(config.entry_count(), 106);
+        assert_eq!(config.secret_slot_count(), 8);
+        assert_eq!(config.credential_slots().count(), 8);
+        assert_eq!(config.endpoint_slots().count(), 13);
 
         // The classifier vocabulary is global, not scope-filtered: the two placeholder
         // literals belong to vendors this scope never receives (`knowledge.md` CAVEAT).
@@ -1653,17 +1655,17 @@ mod tests {
             ]
         );
 
-        // `knowledge.md` F4, measured over `agentic-provider` on this checkout: 50 valid,
+        // `knowledge.md` F4, measured over `agentic-provider` on this checkout: 105 valid,
         // 1 invalid, no placeholders, no keyless, no empty. This is worktree-dependent by
-        // design (51 leaves here: 19 `keys` leaves + 32 endpoint leaves, the latter
-        // including the 15 active `basalt.ts` endpoints, `MolabEndless` commented out): a
+        // design (106 leaves here: 14 `keys` leaves + 92 endpoint leaves, the latter
+        // including the four 19-endpoint local pools and the 8-entry strata pool): a
         // failure here means the artifact on disk was regenerated from different vault
         // text, which is the drift signal `config/vault/src/vault/artifact.test.ts` also
         // guards.
         assert_eq!(
             validity_tally(&config),
             vec![
-                ("valid", 50),
+                ("valid", 105),
                 ("keyless", 0),
                 ("placeholder", 0),
                 ("invalid", 1),
@@ -1723,7 +1725,7 @@ mod tests {
 
     /// `default == entries[0].value` for every slot of the real artifact, and the accessor
     /// pair agrees with it (the loader refuses a disagreement, so this also proves the rule
-    /// holds for all 20 slots rather than for a chosen one).
+    /// holds for all 21 slots rather than for a chosen one).
     #[test]
     fn default_is_the_pool_head_in_every_slot() {
         let Some((_, config)) = live_artifact() else {
@@ -1741,7 +1743,7 @@ mod tests {
             );
             checked += 1;
         }
-        assert_eq!(checked, 20);
+        assert_eq!(checked, 21);
     }
 
     // -- the classifier ------------------------------------------------------------
@@ -2018,9 +2020,9 @@ mod tests {
             return;
         };
 
-        // Every credential value the live artifact carries: its 19 credential-pool entries
-        // (the 51 leaves split into 19 `keys` entries and 32 endpoint entries) plus the 9
-        // defaults of the 9 secret slots. Counts only - nothing here prints them.
+        // Every credential value the live artifact carries: its 14 credential-pool entries
+        // (the 106 leaves split into 14 `keys` entries and 92 endpoint entries) plus the 8
+        // defaults of the 8 secret slots. Counts only - nothing here prints them.
         let secrets: Vec<String> = config
             .credential_slots()
             .flat_map(|(_, slot)| {
@@ -2032,7 +2034,7 @@ mod tests {
             .map(Secret::expose)
             .map(str::to_owned)
             .collect();
-        assert_eq!(secrets.len(), 19 + 9);
+        assert_eq!(secrets.len(), 14 + 8);
 
         // ONE legitimate coincidence has to be excluded first, and pinning it is part of the
         // test: the Open Router credential IS the literal `NotAvailable`
@@ -2053,7 +2055,7 @@ mod tests {
             .partition(|secret| vocabulary.iter().any(|literal| *literal == secret.trim()));
         // The head entry value and the `default` of that same slot, and nothing else.
         assert_eq!(coincidences, vec!["NotAvailable".to_owned(); 2]);
-        assert_eq!(credentials.len(), 26);
+        assert_eq!(credentials.len(), 20);
 
         // Nothing in any formatted form of any struct in this module contains any of them.
         let forms = vec![
@@ -2072,11 +2074,11 @@ mod tests {
         }
 
         // The redaction did not erase the useful half: ids and labels survive, and every
-        // value position is the marker - all 51 entry values (endpoints included, because
-        // redaction is by TYPE and the type cannot tell a slot apart) plus the 20 defaults.
+        // value position is the marker - all 106 entry values (endpoints included, because
+        // redaction is by TYPE and the type cannot tell a slot apart) plus the 21 defaults.
         let alternate = format!("{config:#?}");
         assert!(alternate.contains("nvidia_api_keys"));
-        assert_eq!(alternate.matches("<redacted>").count(), 51 + 20);
+        assert_eq!(alternate.matches("<redacted>").count(), 106 + 21);
     }
 
     // -- the version gate and the problem list -------------------------------------

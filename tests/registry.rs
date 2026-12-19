@@ -2,15 +2,15 @@
 //!
 //! Coverage of the acceptance list, by test letter:
 //!   * A4 - `d` (the nvidia credential pool is the vault document in order, and rotation walks
-//!     it), `e` (the makora `same-then-next` advance against a one-entry pool), `f` (the two
+//!     it), `e` (the makora `same-then-next` advance against a one-entry pool), `f` (the local
 //!     relays rotate their NAMED endpoints in document order);
 //!   * A5 - the drain half of `d`, `e` and `f`, plus `c`, which reconciles the discoverable
 //!     subset with the artifact;
 //!   * A6 - `i` (a hostile relay label blocks the build and is never echoed), with the real
 //!     artifact labels in `f` and the allow-list itself pinned in `tests/clients.rs`;
-//!   * A7 - `a` and `c` (alphabetical id order, the 20 discoverable ids, the 14 hidden ids, and the
+//!   * A7 - `a` and `c` (alphabetical id order, the 23 discoverable ids, the 6 hidden ids, and the
 //!     one model the table omits);
-//!   * A8 - `b`, which projects every field of all 34 rows: that projection IS the row recipe
+//!   * A8 - `b`, which projects every field of all 29 rows: that projection IS the row recipe
 //!     the next task builds on;
 //!   * A9 - `g`, `h`, `j`, `k`, `l`, `m`: the public shapes, and the fact that a refused build
 //!     is a named problem list rather than a coercion.
@@ -227,31 +227,26 @@ fn artifact_labels(vault: &VaultConfig, vendor: &str, slot: &str) -> Vec<String>
 // A7 / A8: the table
 // ---------------------------------------------------------------------------
 
-/// The 34 routing ids, sorted alphabetically by `id` - a deliberate deviation from the
+/// The 29 routing ids, sorted alphabetically by `id` - a deliberate deviation from the
 /// TypeScript's `privateClients` registration order, because `config/provider/**/*.json` carries no
 /// `order` field and file names are free-form. The single omission is `daytona/qwen3.8-27b`;
-/// `token-router/glm5free` and `vultr/kimi3` are config/provider rows with no current TypeScript
-/// registry counterpart.
+/// `token/glm5free`, `vultr/kimi3`, `local/mistral`, `local/muse` and `local/qwen` are
+/// config/provider rows with no current TypeScript registry counterpart.
 #[test]
-fn a_the_table_carries_thirty_four_rows_sorted_by_id() {
+fn a_the_table_carries_twenty_nine_rows_sorted_by_id() {
     let ids: Vec<&str> = clients::CLIENTS.iter().map(|row| row.id).collect();
 
     assert_eq!(
         ids,
         vec![
             "local/basalt",
+            "local/mistral",
+            "local/muse",
+            "local/qwen",
             "local/strata",
             "makora/ds4-flash",
             "makora/glm-5.3",
             "makora/glm5-flash",
-            "merge/ds4-flash",
-            "merge/glm-5.3",
-            "merge/glm-5.3-flash",
-            "merge/gpt-6-1-sol",
-            "merge/gpt-6-luna",
-            "merge/kimi-k2-6",
-            "merge/kimi-k3",
-            "merge/mimo-2-6",
             "nvidia/deepseek-v4-flash",
             "nvidia/ds4-flash",
             "nvidia/glm-5.3",
@@ -261,11 +256,11 @@ fn a_the_table_carries_thirty_four_rows_sorted_by_id() {
             "sail/glm5",
             "sail/glm5-flash",
             "sail/kimi3",
-            "token-router/ds4-free",
-            "token-router/glm-5.3",
-            "token-router/glm-5.3-flash",
-            "token-router/glm5free",
-            "token-router/sol",
+            "token/ds4-free",
+            "token/glm-5.3",
+            "token/glm-5.3-flash",
+            "token/glm5free",
+            "token/sol",
             "vultr/ds4-flash",
             "vultr/ds4free",
             "vultr/glm-5.3",
@@ -274,7 +269,7 @@ fn a_the_table_carries_thirty_four_rows_sorted_by_id() {
             "vultr/mimo-2-6",
             "vultr/qfn-free",
         ],
-        "thirty-four rows, sorted by id, and the TypeScript's thirty-three minus daytona plus token-router/glm5free and vultr/kimi3"
+        "twenty-nine rows, sorted by id, and the TypeScript's twenty-five minus daytona plus token/glm5free, vultr/kimi3 and the three local relay rows"
     );
 
     assert_eq!(
@@ -436,12 +431,12 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             false,
         ),
         row(
-            "token-router/ds4-free",
-            "Token Router",
+            "token/ds4-free",
+            "Token",
             "deepseek/deepseek-v4.1-flash-1214-free",
-            "token_router",
-            Some("token_router_api_keys"),
-            "token_router_api_endpoints",
+            "token",
+            Some("token_api_keys"),
+            "token_api_endpoints",
             "plain",
             (0.0, 0.0, 0.0),
             true,
@@ -449,12 +444,12 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             false,
         ),
         row(
-            "token-router/glm-5.3",
-            "Token Router",
+            "token/glm-5.3",
+            "Token",
             "z-ai/glm-5.3-free",
-            "token_router",
-            Some("token_router_api_keys"),
-            "token_router_api_endpoints",
+            "token",
+            Some("token_api_keys"),
+            "token_api_endpoints",
             "plain",
             (1.40, 0.26, 4.40),
             true,
@@ -475,51 +470,12 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             false,
         ),
         row(
-            "merge/glm-5.3-flash",
-            "Merge",
-            "zai/glm-5.3-flash",
-            "merge",
-            Some("merge_api_keys"),
-            "merge_api_endpoints",
-            "routed:pareto",
-            (0.15, 0.03, 0.5),
-            false,
-            Some("max"),
-            false,
-        ),
-        row(
-            "merge/kimi-k3",
-            "Merge",
-            "moonshot/kimi-k3",
-            "merge",
-            Some("merge_api_keys"),
-            "merge_api_endpoints",
-            "routed:modal",
-            (3.0, 0.3, 15.0),
-            false,
-            None,
-            false,
-        ),
-        row(
-            "merge/kimi-k2-6",
-            "Merge",
-            "moonshot/kimi-k2.6",
-            "merge",
-            Some("merge_api_keys"),
-            "merge_api_endpoints",
-            "routed:deepinfra",
-            (0.0, 0.0, 0.0),
-            false,
-            None,
-            false,
-        ),
-        row(
-            "token-router/glm-5.3-flash",
-            "Token Router",
+            "token/glm-5.3-flash",
+            "Token",
             "z-ai/glm-5.3-flash",
-            "token_router",
-            Some("token_router_api_keys"),
-            "token_router_api_endpoints",
+            "token",
+            Some("token_api_keys"),
+            "token_api_endpoints",
             "plain",
             (0.075, 0.015, 0.25),
             true,
@@ -527,12 +483,12 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             false,
         ),
         row(
-            "token-router/glm5free",
-            "Token Router",
+            "token/glm5free",
+            "Token",
             "z-ai/glm-5.3-flash-free",
-            "token_router",
-            Some("token_router_api_keys"),
-            "token_router_api_endpoints",
+            "token",
+            Some("token_api_keys"),
+            "token_api_endpoints",
             "plain",
             (0.0, 0.0, 0.0),
             true,
@@ -549,19 +505,6 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             "plain",
             (0.075, 0.015, 0.25),
             true,
-            Some("max"),
-            false,
-        ),
-        row(
-            "merge/glm-5.3",
-            "Merge",
-            "zai/glm-5.3",
-            "merge",
-            Some("merge_api_keys"),
-            "merge_api_endpoints",
-            "routed:telnyx",
-            (0.7, 0.13, 2.2),
-            false,
             Some("max"),
             false,
         ),
@@ -605,19 +548,6 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             false,
         ),
         row(
-            "merge/mimo-2-6",
-            "Merge",
-            "xiaomimimo/mimo-v2.6-pro",
-            "merge",
-            Some("merge_api_keys"),
-            "merge_api_endpoints",
-            "routed:deepinfra",
-            (0.43, 0.004, 0.87),
-            false,
-            Some("high"),
-            false,
-        ),
-        row(
             "vultr/mimo-2-6",
             "Vultr",
             "mimo-v2.6-pro-rl",
@@ -629,19 +559,6 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             true,
             Some("high"),
             false,
-        ),
-        row(
-            "merge/gpt-6-1-sol",
-            "Merge",
-            "openai/gpt-6.1-sol",
-            "merge",
-            Some("merge_api_keys"),
-            "merge_api_endpoints",
-            "routed:openai",
-            (2.0, 0.1, 10.0),
-            false,
-            Some("medium"),
-            true,
         ),
         row(
             "vultr/ds4-flash",
@@ -683,19 +600,6 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             false,
         ),
         row(
-            "merge/ds4-flash",
-            "Merge",
-            "deepseek/deepseek-v4.1-flash-1017",
-            "merge",
-            Some("merge_api_keys"),
-            "merge_api_endpoints",
-            "routed:deepinfra",
-            (0.2, 0.006, 0.6),
-            false,
-            Some("high"),
-            false,
-        ),
-        row(
             "local/basalt",
             "Local",
             "local/basalt",
@@ -709,25 +613,51 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             false,
         ),
         row(
-            "merge/gpt-6-luna",
-            "Merge",
-            "openai/gpt-6-luna",
-            "merge",
-            Some("merge_api_keys"),
-            "merge_api_endpoints",
-            "routed:openai",
-            (0.1, 0.01, 0.5),
-            false,
-            Some("medium"),
+            "local/mistral",
+            "Local",
+            "local/mistral",
+            "mistral",
+            None,
+            "local_mistral_api_endpoints",
+            "relay",
+            (0.10, 0.01, 0.60),
             true,
+            Some("xhigh"),
+            false,
         ),
         row(
-            "token-router/sol",
-            "Token Router",
+            "local/muse",
+            "Local",
+            "local/muse",
+            "muse",
+            None,
+            "local_muse_api_endpoints",
+            "relay",
+            (0.10, 0.01, 0.60),
+            true,
+            Some("xhigh"),
+            false,
+        ),
+        row(
+            "local/qwen",
+            "Local",
+            "local/qwen",
+            "qwen",
+            None,
+            "local_qwen_api_endpoints",
+            "relay",
+            (0.10, 0.01, 0.60),
+            true,
+            Some("xhigh"),
+            false,
+        ),
+        row(
+            "token/sol",
+            "Token",
             "openai/gpt-6.1-sol",
-            "token_router",
-            Some("token_router_api_keys"),
-            "token_router_api_endpoints",
+            "token",
+            Some("token_api_keys"),
+            "token_api_endpoints",
             "plain",
             (2.0, 0.1, 10.0),
             true,
@@ -863,7 +793,7 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             row.id
         );
 
-        // Only the two local relays clamp the caller's output cap, to one eighth of the
+        // Only the local relays clamp the caller's output cap, to one eighth of the
         // context (262144 / 8 = 32768, `local-strata.ts:216`).
         assert_eq!(
             row.forced_max_tokens,
@@ -889,10 +819,11 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             .iter()
             .filter(|row| row.pricing != Pricing::free())
             .count(),
-        25,
-        "nine rows price at zero (the nvidia family and merge/kimi-k2-6, whose rates the TypeScript \
-         leaves at zero, and the four free rows token-router/ds4-free, token-router/glm5free, \
-         vultr/ds4free and vultr/qfn-free), and 25 carry the documented ones"
+        21,
+        "eight rows price at zero (the four-row nvidia family, whose rates the TypeScript \
+         leaves at zero, and the four free rows token/ds4-free, token/glm5free, \
+         vultr/ds4free and vultr/qfn-free), and 21 carry the documented ones (the four local \
+         relays share basalt's rates)"
     );
 }
 
@@ -911,7 +842,7 @@ fn c_the_live_artifact_builds_every_row_and_the_discoverable_subset_matches_the_
     };
     let registry = Registry::try_new(&vault).unwrap_or_else(|error| panic!("{error}"));
 
-    assert_eq!(registry.clients().len(), 34);
+    assert_eq!(registry.clients().len(), 29);
     assert_eq!(
         registry
             .clients()
@@ -925,12 +856,15 @@ fn c_the_live_artifact_builds_every_row_and_the_discoverable_subset_matches_the_
         "the vault supplies pools and must not touch the order"
     );
 
-    // The catalog's projection after enabling the seven Vultr rows, now in the table's
-    // alphabetical-by-id order.
+    // The catalog's projection after enabling the seven Vultr rows and the three local
+    // relays, now in the table's alphabetical-by-id order.
     assert_eq!(
         registry.discoverable_ids(),
         vec![
             "local/basalt",
+            "local/mistral",
+            "local/muse",
+            "local/qwen",
             "makora/ds4-flash",
             "makora/glm-5.3",
             "makora/glm5-flash",
@@ -938,11 +872,11 @@ fn c_the_live_artifact_builds_every_row_and_the_discoverable_subset_matches_the_
             "sail/glm5",
             "sail/glm5-flash",
             "sail/kimi3",
-            "token-router/ds4-free",
-            "token-router/glm-5.3",
-            "token-router/glm-5.3-flash",
-            "token-router/glm5free",
-            "token-router/sol",
+            "token/ds4-free",
+            "token/glm-5.3",
+            "token/glm-5.3-flash",
+            "token/glm5free",
+            "token/sol",
             "vultr/ds4-flash",
             "vultr/ds4free",
             "vultr/glm-5.3",
@@ -951,10 +885,10 @@ fn c_the_live_artifact_builds_every_row_and_the_discoverable_subset_matches_the_
             "vultr/mimo-2-6",
             "vultr/qfn-free",
         ],
-        "A7: twenty discoverable rows, in alphabetical id order"
+        "A7: twenty-three discoverable rows, in alphabetical id order"
     );
 
-    // The other half of the same fact: fourteen rows are not in the catalog, and their order is
+    // The other half of the same fact: six rows are not in the catalog, and their order is
     // the registry's too (the projection filters, it never sorts).
     assert_eq!(
         registry
@@ -965,24 +899,16 @@ fn c_the_live_artifact_builds_every_row_and_the_discoverable_subset_matches_the_
             .collect::<Vec<_>>(),
         vec![
             "local/strata",
-            "merge/ds4-flash",
-            "merge/glm-5.3",
-            "merge/glm-5.3-flash",
-            "merge/gpt-6-1-sol",
-            "merge/gpt-6-luna",
-            "merge/kimi-k2-6",
-            "merge/kimi-k3",
-            "merge/mimo-2-6",
             "nvidia/deepseek-v4-flash",
             "nvidia/ds4-flash",
             "nvidia/glm-5.3",
             "nvidia/kimi-k3",
             "open-router/glm-5.3-flash",
         ],
-        "A7: fourteen hidden rows"
+        "A7: six hidden rows"
     );
 
-    // The reason for each hidden row, from the artifact itself. Thirteen rows carry
+    // The reason for each hidden row, from the artifact itself. Five rows carry
     // `enabled: false` (the table's own `.hidden()`), and exactly one row is hidden while it is
     // still enabled: open-router, whose only vault entry classifies `invalid`. That row is the
     // live proof of the TypeScript's `model-class.test.ts:288-296` - routable by id, absent
@@ -1250,9 +1176,91 @@ fn f_a_relay_rotates_its_named_endpoints_in_document_order() {
             "basalt",
             "local_basalt_api_endpoints",
             vec![
-                "CandyComdyLatest",
+                "MarktonWillingLatest",
+                "CenturyJohnLatest",
+                "ParmaKirsonLatest",
                 "SarahMarcedonLatest",
+                "ModalOneLatest",
+                "CandyComdyLatest",
                 "FamilaPhotoLastest",
+                "DesmondxTremeLatest",
+                "KangLuulatest",
+                "ZandarMellowLatest",
+                "AdventDawnLatest",
+                "WouldWalkerLatest",
+                "JeanDeJaneLatest",
+                "DrakeJohnsonLatest",
+                "GeorgeWillLatest",
+                "DracoDravenLatest",
+                "LancerDiffusionLatest",
+                "DungeonRunLatest",
+                "CarlBlacktonLatest",
+            ],
+        ),
+        (
+            "local/mistral",
+            "mistral",
+            "local_mistral_api_endpoints",
+            vec![
+                "MarktonWillingLatest",
+                "CenturyJohnLatest",
+                "ParmaKirsonLatest",
+                "SarahMarcedonLatest",
+                "ModalOneLatest",
+                "CandyComdyLatest",
+                "FamialPhotoLastest",
+                "DesmondxTremeLatest",
+                "KangLuulatest",
+                "ZandarMellowLatest",
+                "AdventDawnLatest",
+                "WouldWalkerLatest",
+                "JeanDeJaneLatest",
+                "DrakeJohnsonLatest",
+                "GeorgeWillLatest",
+                "DracoDravenLatest",
+                "LancerDiffusionLatest",
+                "DungeonRunLatest",
+                "CarlBlacktonLatest",
+            ],
+        ),
+        (
+            "local/muse",
+            "muse",
+            "local_muse_api_endpoints",
+            vec![
+                "MarktonWillingLatest",
+                "CenturyJohnLatest",
+                "ParmaKirsonLatest",
+                "SarahMarcedonLatest",
+                "ModalOneLatest",
+                "CandyComdyLatest",
+                "FamialPhotoLastest",
+                "DesmondxTremeLatest",
+                "KangLuulatest",
+                "ZandarMellowLatest",
+                "AdventDawnLatest",
+                "WouldWalkerLatest",
+                "JeanDeJaneLatest",
+                "DrakeJohnsonLatest",
+                "GeorgeWillLatest",
+                "DracoDravenLatest",
+                "LancerDiffusionLatest",
+                "DungeonRunLatest",
+                "CarlBlacktonLatest",
+            ],
+        ),
+        (
+            "local/qwen",
+            "qwen",
+            "local_qwen_api_endpoints",
+            vec![
+                "MarktonWillingLatest",
+                "CenturyJohnLatest",
+                "ParmaKirsonLatest",
+                "SarahMarcedonLatest",
+                "ModalOneLatest",
+                "CandyComdyLatest",
+                "FamialPhotoLastest",
                 "DesmondxTremeLatest",
                 "KangLuulatest",
                 "ZandarMellowLatest",
@@ -1314,18 +1322,23 @@ fn f_a_relay_rotates_its_named_endpoints_in_document_order() {
         );
         assert!(!client.switch_base_url(), "{id}: the pool is exhausted");
 
-        // The endpoint drain leaves discoverability alone. `local/basalt` is still in the
-        // catalog and `local/strata` still is not - the table decides that, and it is the same
-        // answer the TypeScript gives, because `isDiscoverable` reads only `enabled` and
-        // `hasValidApiKey`.
+        // The endpoint drain leaves discoverability alone. `local/basalt`, `local/mistral`,
+        // `local/muse` and `local/qwen` are still in the catalog and `local/strata` still is
+        // not - the table decides that, and it is the same answer the TypeScript gives,
+        // because `isDiscoverable` reads only `enabled` and `hasValidApiKey`.
         assert_eq!(client.is_discoverable(), client.enabled(), "{id}");
     }
 
     // Every non-relay row has no label to publish: the vault labels its non-local endpoint
     // entries `STANDARD`, and publishing that would rewrite every request log line in the
-    // deployment from `model: <id>` to `STANDARD: <id>`.
+    // deployment from `model: <id>` to `STANDARD: <id>`. The exemption set is exactly the
+    // five local relays walked above - the semantics are unchanged, only the membership grew.
     for client in registry.clients() {
-        if client.id() != "local/strata" && client.id() != "local/basalt" {
+        let relay = matches!(
+            client.id(),
+            "local/strata" | "local/basalt" | "local/mistral" | "local/muse" | "local/qwen"
+        );
+        if !relay {
             assert!(client.upstream_label().is_none(), "{}", client.id());
             assert!(
                 client.base_url().is_some(),
@@ -1685,8 +1698,8 @@ fn m_the_process_registry_installs_once_and_aggregates_every_row_ledger() {
     let kept = Registry::initialize_process(&conflicting)
         .unwrap_or_else(|error| panic!("a second install returns the first: {error}"));
     assert!(std::ptr::eq(installed, kept), "no rebuild, no reset");
-    assert_eq!(installed.clients().len(), 34);
-    assert_eq!(installed.discoverable_ids().len(), 20);
+    assert_eq!(installed.clients().len(), 29);
+    assert_eq!(installed.discoverable_ids().len(), 23);
 
     // The roll-up: `aggregate()` is the field-by-field sum of the row ledgers, and cost is
     // deliberately NOT part of it (each row prices its own tokens at its own rates).

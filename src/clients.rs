@@ -37,8 +37,10 @@
 //! ## The rows this table does not carry
 //!
 //! DEVIATION (deliberate, recorded). The TypeScript registers thirty-three clients;
-//! this table carries thirty-two of its own - the TypeScript's thirty-three minus
-//! `daytona/qwen3.8-27b`. The two families this table does not carry are:
+//! this table carries thirty-seven of its own - the TypeScript's thirty-three minus
+//! `daytona/qwen3.8-27b`, plus the five config/provider rows with no TypeScript
+//! counterpart (`token/glm5free`, `vultr/kimi3`, `local/mistral`, `local/muse`,
+//! `local/qwen`). The two families this table does not carry are:
 //!
 //!   1. `daytona/qwen3.8-27b` (`daytona/daytona-qwen3-8.ts`, index 6) is OMITTED. Its
 //!      base URL does not exist until a GPU sandbox has booted - the TypeScript's own
@@ -47,7 +49,7 @@
 //!      comes from a sandbox handle rather than a vault entry
 //!      (`daytona_api_endpoints/STANDARD` is a placeholder URL). A row built from the
 //!      vault artifact today would therefore advertise a relayout that cannot answer a
-//!      request, and `A7`'s catalog reconciliation is stated against the thirty-two rows
+//!      request, and `A7`'s catalog reconciliation is stated against the thirty-seven rows
 //!      whose upstreams are configured. Porting it means porting the sandbox
 //!      handle source, which is a separate substrate.
 //!   2. The four `lightning/*` clients are omitted because the TypeScript does not
@@ -129,7 +131,7 @@ impl ClientSpec {
 
     /// The same default, with an explicit `'none'` ALSO treated as "not provided" - the
     /// third clause the three GPT-family rows add (`merge-gpt-6-1-sol.ts:92`,
-    /// `merge-gpt-6-luna.ts:90`, `token-router-sol.ts:74`).
+    /// `merge-gpt-6-luna.ts:90`, `token-sol.ts:74`).
     #[must_use]
     pub const fn effort_with_none(mut self, default: &'static str) -> Self {
         self.default_reasoning_effort = Some(default);

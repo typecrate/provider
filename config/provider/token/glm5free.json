@@ -1,11 +1,11 @@
 {
-    "id": "token-router/glm5free",
-    "provider": "Token Router",
+    "id": "token/glm5free",
+    "provider": "Token",
     "model": "z-ai/glm-5.3-flash-free",
     "vault": {
-        "vendor": "token_router",
-        "credential_slot": "token_router_api_keys",
-        "endpoint_slot": "token_router_api_endpoints"
+        "vendor": "token",
+        "credential_slot": "token_api_keys",
+        "endpoint_slot": "token_api_endpoints"
     },
     "behavior": "chat-plain",
     "pricing": {

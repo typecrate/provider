@@ -6,7 +6,7 @@
 //! per-provider differences the subclasses encode (`makora/makora-glm-5-3.ts`,
 //! `nvidia/nvidia-glm5-flash.ts`, `local/local-strata.ts`,
 //! `local/local-basalt.ts`, `merge/merge-*.ts`, `sail/*`, `vultr/*`,
-//! `token-router/*`, `open-router/*`).
+//! `token/*`, `open-router/*`).
 //!
 //! ## WHY A ROW INSTEAD OF A CLASS
 //!
@@ -264,7 +264,7 @@ pub enum CredentialAdvance {
 pub enum Behavior {
     /// OpenAI-compatible Chat Completions against one fixed upstream, with a real
     /// credential and NO failover (`switchBaseUrl` returns false - every
-    /// `vultr/*.ts`, `sail/*.ts`, `token-router/*.ts`, and
+    /// `vultr/*.ts`, `sail/*.ts`, `token/*.ts`, and
     /// `open-router-glm-5-3-flash.ts`).
     ChatPlain,
     /// [`Self::ChatPlain`] plus the gateway's mandatory `vendor` field (the whole
@@ -387,7 +387,7 @@ pub struct ClientSpec {
     /// Whether an explicit `'none'` counts as "not provided" and gets the default.
     ///
     /// Only the three GPT-family rows do this (`merge-gpt-6-1-sol.ts:92`,
-    /// `merge-gpt-6-luna.ts:90`, `token-router-sol.ts:74`); every other family
+    /// `merge-gpt-6-luna.ts:90`, `token-sol.ts:74`); every other family
     /// forwards an explicit `'none'` untouched, because for those providers it is a
     /// real instruction.
     pub coerce_none_effort: bool,
@@ -1023,7 +1023,7 @@ impl ModelClient {
     /// into a 503. The three shapes:
     ///   * no failover at all for `ChatPlain` / `ChatRouted` /
     ///     `ResponsesPassthrough` - the TypeScript's `override switchBaseUrl()
-    ///     { return false }` in every `merge`, `vultr`, `sail`, `token-router`, and
+    ///     { return false }` in every `merge`, `vultr`, `sail`, `token`, and
     ///     `open-router` file;
     ///   * endpoint rotation for a keyless relay, logging one line per rotation
     ///     exactly as `local-strata.ts:250,258` and `local-basalt.ts:238,249` do;

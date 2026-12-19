@@ -1,11 +1,11 @@
 {
-    "id": "token-router/sol",
-    "provider": "Token Router",
+    "id": "token/sol",
+    "provider": "Token",
     "model": "openai/gpt-6.1-sol",
     "vault": {
-        "vendor": "token_router",
-        "credential_slot": "token_router_api_keys",
-        "endpoint_slot": "token_router_api_endpoints"
+        "vendor": "token",
+        "credential_slot": "token_api_keys",
+        "endpoint_slot": "token_api_endpoints"
     },
     "behavior": "chat-plain",
     "pricing": {

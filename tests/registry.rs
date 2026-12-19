@@ -368,7 +368,7 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
         row(
             "makora/ds4-flash",
             "Makora",
-            "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+            "deepseek-ai/DeepSeek-V4.1-Flash-1214",
             "makora",
             Some("makora_api_keys"),
             "makora_api_endpoints",

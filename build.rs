@@ -46,8 +46,6 @@ struct ModelConfig {
     #[serde(default)]
     routing_vendor: Option<RoutingVendor>,
     #[serde(default)]
-    credential_advance: Option<CredentialAdvance>,
-    #[serde(default)]
     pricing: Option<Pricing>,
     #[serde(default = "enabled_by_default")]
     enabled: bool,
@@ -105,14 +103,6 @@ enum RoutingVendor {
     DeepInfra,
     #[serde(rename = "openai")]
     OpenAI,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize)]
-enum CredentialAdvance {
-    #[serde(rename = "next-on-every-rotation")]
-    NextOnEveryRotation,
-    #[serde(rename = "same-then-next")]
-    SameThenNext,
 }
 
 fn enabled_by_default() -> bool {
@@ -322,10 +312,10 @@ fn validate<'a>(
                     "behavior `chat-keyless-relay` requires vault.credential_slot: null".to_owned(),
                 );
             }
-            if config.routing_vendor.is_some() || config.credential_advance.is_some() {
+            if config.routing_vendor.is_some() {
                 fail(
                     problems,
-                    "behavior `chat-keyless-relay` does not take routing_vendor or credential_advance".to_owned(),
+                    "behavior `chat-keyless-relay` does not take routing_vendor".to_owned(),
                 );
             }
         }
@@ -336,12 +326,6 @@ fn validate<'a>(
                     "behavior `chat-routed` requires routing_vendor".to_owned(),
                 );
             }
-            if config.credential_advance.is_some() {
-                fail(
-                    problems,
-                    "behavior `chat-routed` does not take credential_advance".to_owned(),
-                );
-            }
             if config.vault.credential_slot.is_none() {
                 fail(
                     problems,
@@ -350,12 +334,6 @@ fn validate<'a>(
             }
         }
         Behavior::ChatCredentialDrain => {
-            if config.credential_advance.is_none() {
-                fail(
-                    problems,
-                    "behavior `chat-credential-drain` requires credential_advance".to_owned(),
-                );
-            }
             if config.routing_vendor.is_some() {
                 fail(
                     problems,
@@ -370,11 +348,10 @@ fn validate<'a>(
             }
         }
         Behavior::ChatPlain => {
-            if config.routing_vendor.is_some() || config.credential_advance.is_some() {
+            if config.routing_vendor.is_some() {
                 fail(
                     problems,
-                    "behavior `chat-plain` does not take routing_vendor or credential_advance"
-                        .to_owned(),
+                    "behavior `chat-plain` does not take routing_vendor".to_owned(),
                 );
             }
             if config.vault.credential_slot.is_none() {
@@ -504,11 +481,7 @@ fn render(rows: &[(String, ModelConfig)]) -> String {
                 let _ = writeln!(out, "    .routed({})", routing_vendor_code(vendor));
             }
             Behavior::ChatCredentialDrain => {
-                let advance = config
-                    .credential_advance
-                    .expect("validated: drain rows carry a credential advance");
-
-                let _ = writeln!(out, "    .drained({})", credential_advance_code(advance));
+                let _ = writeln!(out, "    .drained()");
             }
             Behavior::ChatPlain | Behavior::ChatKeylessRelay => {}
         }
@@ -556,13 +529,6 @@ fn routing_vendor_code(vendor: RoutingVendor) -> &'static str {
         RoutingVendor::Modal => "RoutingVendor::Modal",
         RoutingVendor::DeepInfra => "RoutingVendor::DeepInfra",
         RoutingVendor::OpenAI => "RoutingVendor::OpenAI",
-    }
-}
-
-fn credential_advance_code(advance: CredentialAdvance) -> &'static str {
-    match advance {
-        CredentialAdvance::NextOnEveryRotation => "CredentialAdvance::NextOnEveryRotation",
-        CredentialAdvance::SameThenNext => "CredentialAdvance::SameThenNext",
     }
 }
 

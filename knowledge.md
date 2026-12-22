@@ -125,10 +125,10 @@ acceptance letters they cite.
   request", and it is what `tests/registry.rs::d_the_nvidia_credential_pool_is_the_document_order_and_
   rotation_walks_it_once` pins.
 - **Least privilege is verifiable.** The scope table is hand-maintained at
-  `config/vault/src/vault/consumers.ts:45-57` and lists exactly the 11 vendors the provider reads —
+  `config/vault/src/vault/consumers.ts:45-57` and lists exactly the 12 vendors the provider reads —
   the comment above it (`:44`) already names this crate's role: "This is the scope the Rust port of
   `@agentic/provider` loads."
-  The live artifact carries those 11 vendors, 20 slots and 43 entries, with
+  The live artifact carries those 12 vendors, 19 slots and 103 entries, with
   `consumers: ["agentic-provider"]` (re-counted on this pass). The upstream guard that keeps the
   scope honest is `config/vault/src/vault/grants.test.ts` (regression guard #9), which scans
   `packages/agentic/provider/src` — see "Cutover" below for what still has to move now that this
@@ -172,38 +172,37 @@ consumer in the process sees the same rows, counters and rotation cursors.
 `clients.rs:45-66` (identity → method → pricing → visibility → request shaping) and the invariant that
 `Behavior` is a **closed enum** so the request path is an exhaustive `match` with no vtable. The
 per-family differences are data: `vendor` injection for the gateway-routed family
-(`client.rs:186-198`, five variants because exactly five vendor names appear in
-`merge/merge-*.ts`), the two credential-drain shapes (`CredentialAdvance`, see below), the effort and
+(`client.rs:209-221`, five variants because exactly five vendor names appear in
+`merge/merge-*.ts`), the credential-drain shape (see below), the effort and
 `max_tokens` rewrites, and the local-relay bundle (`clients.rs:97-103`, which always travels with
 "no credential slot" and "suppress the header").
 
-### Pool ownership, and two drain shapes rather than one
+### Pool ownership, and the credential-drain shape
 
-- **Per client, not per family** (`client.rs:124-142`). TypeScript keeps its rotation queue at module
-  scope (`nvidia/nvidia-glm5-flash.ts:9`, `makora/makora-glm-5-3.ts:5`), so four Nvidia clients share
+- **Per client, not per family** (`client.rs:117-135`). TypeScript keeps its rotation queue at module
+  scope (`nvidia/nvidia-glm5-flash.ts:9`), so four Nvidia clients share
   one queue and a key burned by one sibling is gone for the others. The Rust transport owns the cursor
   and takes its target by value, so each row rotates its own copy. Order is unchanged (document order,
   never re-sorted); drain *budget* is not: each row drains after its own `len` rotations. A later
   stage must not "fix" this into a shared `Arc` without re-deriving the drain tests.
-- **`NextOnEveryRotation` vs `SameThenNext`** (`client.rs:110-122`). NVIDIA shifts the head and returns
-  the new head (`nvidia/nvidia-glm5-flash.ts:13-18`); Makora shifts the head and returns the entry it
-  removed (`makora/makora-glm-5-3.ts:6-10`), so with a single live key Makora wastes exactly one retry
-  before draining. Collapsing them would change which credential serves a request — the property A4
-  pins (`tests/clients.rs::a_makora_pool_re_sends_its_head_before_it_advances`).
+- **One drain shape** (`client.rs:110-116`). NVIDIA shifts the head and returns
+  the new head (`nvidia-glm5-flash.ts:13-18`), so every rotation moves to a fresh key. The former
+  second shape (re-send the entry that was shifted off) left with the family that encoded it.
 - **Exhaustion keeps the last entry** rather than falling back to "nothing", because
   `local/local-strata.ts:245-249` returns false without clearing `baseURL`: the endpoint last set
   stays in force. The same rule applied to credentials produces the port's most visible parity break:
   a drained row keeps sending its last credential, where the TypeScript sets `apiKey = ''`
-  (`makora-glm-5-3.ts:86`, `nvidia-glm5-flash.ts:83`) and the SDK then sends no header at all. Both
+  (`nvidia-glm5-flash.ts:83`) and the SDK then sends no header at all. Both
   are hidden from `/models` either way (`is_discoverable` is computed, never cached,
-  `client.rs:144-164`) and both stay routable; only the header differs. Pinned at
-  `tests/clients.rs:1242` and `tests/registry.rs:1052`.
+  `client.rs:137-157`) and both stay routable; only the header differs. Pinned at
+  `tests/clients.rs::a_drained_row_stays_routable_and_keeps_its_last_credential` and
+  `tests/registry.rs::d_the_nvidia_credential_pool_is_the_document_order_and_rotation_walks_it_once`.
 
 ### The 404 failover boundary - one shared head, one pinned walk per request
 
 `transport.rs:84-93` returns a 404 as a **typed** verdict and never retries it
 (`TransportFailure::is_not_found`, `transport.rs:938`); `client.rs:56-108` states the rule and
-`client.rs:856-989` (`dispatch`) runs it, because in TypeScript `switchBaseUrl()` is called by a 404
+`client.rs:831-957` (`dispatch`) runs it, because in TypeScript `switchBaseUrl()` is called by a 404
 status handler inside a `while (true)` around `fetch` (`model-class.ts:933` is the method; the wrapper
 is the `:557-654` region). Two consequences that must not be re-broken: the rotation loop is **not**
 bounded by the retry budget (the SDK's own retries are neutralised upstream with `maxRetries: 0`), and
@@ -219,17 +218,17 @@ same dead relay skipped nine endpoints NOBODY had dialled, and each skipped entr
 some request adopted without ever collecting a verdict from it. The loop is therefore per request:
 
 - **start** — `position = min(head, last)` is resolved ONCE at dispatch
-  (`Transport::endpoint_start`, `transport.rs:1281`, called at `client.rs:876`);
+  (`Transport::endpoint_start`, `transport.rs:1281`, called at `client.rs:844`);
 - **pin** — every attempt dials `pool[position]` and hands that entry to the transport as
   `RequestOptions::endpoint` (`transport.rs:1077`, `with_endpoint` at `:1145`), and `Transport::run`
   resolves the dial target exactly once, BEFORE its retry loop (`transport.rs:1483-1498`). The 429
   pause, the timeout and the dead-socket retries therefore cannot move a request to another upstream;
 - **verify** — a 404 from `pool[position]` publishes `head := max(head, position + 1)` with a
   `fetch_max` (`Transport::verify_endpoint`, `transport.rs:1308`) and steps that request to
-  `position + 1` (`ModelClient::advance_walk`, `client.rs:1073-1123`); `position > last` is the
-  exhaustion, where the row records the failure and propagates the raw 404 (`client.rs:929-954`);
+  `position + 1` (`ModelClient::advance_walk`, `client.rs:1058-1091`); `position > last` is the
+  exhaustion, where the row records the failure and propagates the raw 404 (`client.rs:914-922`);
 - **nothing else moves the head** — `advance_walk` is the only production writer.
-  `ModelClient::switch_base_url`'s relay arm (`client.rs:1048`, `:1061`, the TS `switchBaseUrl` parity surface)
+  `ModelClient::switch_base_url`'s relay arm (`client.rs:1016-1029`, the TS `switchBaseUrl` parity surface)
   and `Transport::rotate_endpoint` (`transport.rs:1351`) survive as documented **seams** that publish
   one step past the entry the SHARED head names, and `Transport::reset_rotation`
   (`transport.rs:1400`) is a rewind no production path takes. All three say so in their own docs, so a
@@ -824,6 +823,22 @@ scratch directory, `Temp/fix-endpoint/`, which is not an artifact; the probe fil
 after it served that purpose.)
 `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check` were re-run for this crate on the
 same pass and are clean.
+
+**Recount, 2026-12-20 (the retired endpoint family's removal).** The endpoint vendor and its three
+rows left the table, the vault scope, and the client vocabulary with it: the drain family collapsed
+to the one shape that survived (`Behavior::ChatCredentialDrain` is a unit variant now — the
+`CredentialAdvance` enum and the rotation ordinal that existed only to reproduce the removed
+family's re-send-the-head lag are gone, `rotate_credential()` takes no argument), and the artifact
+pins were re-counted against the regenerated document (12 vendors / 19 slots / 103 entries / 7
+secret slots; 102 valid + 1 invalid). `cargo test --workspace --locked` re-run at the end of that
+pass from `packages/typecrate/provider` reports **213 passed / 0 failed / 0 ignored**, per target:
+**42 lib unit** / 0 bin unit / 15 accounting / **19 bin_server** / **30 clients** / **8 gateway** /
+**9 monitor** / **11 registry** / **23 routes** / **54 transport** / **2 doc tests**. The count of
+test attributes is **211** (the grep tally of 212 includes one doc-comment hit at
+`tests/monitor.rs:15`), 211 + 2 = 213. The previous pass's four artifact-drift failures are closed:
+the artifact was regenerated without the retired vendor's pools and every pin re-counted against it.
+`cargo fmt --check`, `cargo check --all-targets --locked` and `cargo clippy --all-targets --locked
+-- -D warnings` were re-run on the same pass and are clean.
 
 The suite is organised around the acceptance letters recorded in `tests/registry.rs:3-16` (A4–A9), and
 its discipline is that every expectation is read out of a TypeScript or Rust source **before** the code

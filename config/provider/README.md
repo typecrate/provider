@@ -19,7 +19,6 @@ One folder per provider, named after the `id` prefix:
 ```
 config/provider/
   local/          local-strata.json, local-basalt.json, local-mistral.json, local-muse.json, local-qwen.json
-  makora/         makora-glm5.json, makora-ds4-flash.json, makora-glm5-flash.json
   nvidia/         nvidia-glm5.json, nvidia-kimi3.json, …
   open-router/    open-router-glm5-flash.json
   sail/           sail-glm5.json, sail-kimi3.json, …
@@ -71,11 +70,10 @@ is the alphabetical order of `id`.
 | `vault.endpoint_slot` | yes | Vault endpoint slot, ending in `_api_endpoints`. |
 | `behavior` | yes | `chat-plain`, `chat-routed`, `chat-credential-drain`, `chat-keyless-relay`. |
 | `routing_vendor` | routed only | `telnyx`, `pareto`, `modal`, `deepinfra`, `openai` — injected as the body's `vendor`. |
-| `credential_advance` | drain only | `same-then-next` (Makora) or `next-on-every-rotation` (Nvidia). |
 | `pricing` | no | USD per ONE MILLION tokens. Omit for a row with no published rates (renders `$0.0000`). |
 | `enabled` | no (default `true`) | `false` keeps the row routable by id but removes it from `/models`. |
 | `reasoning_effort` | no | Default injected when the caller sends none. |
-| `coerce_none_effort` | no (default `false`) | Treat an explicit `'none'` as "not provided" and inject `reasoning_effort` (the `token/sol` row). |
+| `coerce_none_effort` | no (default `false`) | Treat an explicit `'none'` as "not provided" and inject `reasoning_effort` (no live row sets it today). |
 | `output_cap` | no | Rewrite the request's `max_tokens` to this value (local relays: 32768). |
 | `usage_option` | no (default `true`) | `false` stops injecting `stream_options.include_usage`. |
 | `context_length` | no (default `262144`) | The number `/models` advertises. |

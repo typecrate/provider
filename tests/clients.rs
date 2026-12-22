@@ -16,9 +16,8 @@
 //!     `isDiscoverable:388` and `hasValidApiKey:378`.
 //!   * `packages/agentic/provider/src/local/local-strata.ts` / `local-basalt.ts` - the
 //!     credential-less relay, its endpoint rotation and its `upstreamLabel`.
-//!   * `packages/agentic/provider/src/nvidia/nvidia-glm5-flash.ts` and
-//!     `makora/makora-glm-5-3.ts` - the two DIFFERENT credential-drain shapes, which is why
-//!     `CredentialAdvance` is an enum rather than one rotation function.
+//!   * `packages/agentic/provider/src/nvidia/nvidia-glm5-flash.ts` - the credential-drain
+//!     shape: every rotation shifts the failed head away and serves the NEW head.
 //!
 //! WHY THE UPSTREAM IS AXUM (default features, and a normal dependency of the crate since
 //! `src/serve.rs` became an axum handler): `tests/transport.rs` proves the scripted SSE answer needs
@@ -50,9 +49,7 @@ use tokio_util::sync::CancellationToken;
 
 use typecrate_provider::{
     accounting::Counters,
-    client::{
-        Behavior, ClientSpec, CredentialAdvance, ModelClient, RoutingVendor, upstream_label_is_safe,
-    },
+    client::{Behavior, ClientSpec, ModelClient, RoutingVendor, upstream_label_is_safe},
     error::StreamFailure,
     pricing::Pricing,
     sse::{DONE_FRAME, data_frame},
@@ -940,9 +937,9 @@ async fn a_default_effort_replaces_absent_null_and_empty_but_not_none() {
     );
 }
 
-/// The `token/sol` row is the ONLY one that treats `'none'` as "not provided"
-/// (`token-sol.ts:74`; the two Merge GPT siblings that shared the clause -
-/// `merge-gpt-6-1-sol.ts:92`, `merge-gpt-6-luna.ts:90` - were removed with the Merge provider).
+/// A row that coerces `'none'` to its default (`token-sol.ts:74`; the two Merge GPT siblings that
+/// shared the clause - `merge-gpt-6-1-sol.ts:92`, `merge-gpt-6-luna.ts:90` - were removed with the
+/// Merge provider). No live config row sets this today; the synthetic row below pins the shape.
 #[tokio::test]
 async fn a_row_that_coerces_none_sends_its_default_instead() {
     let (address, upstream) = provider(vec![
@@ -951,7 +948,7 @@ async fn a_row_that_coerces_none_sends_its_default_instead() {
     ])
     .await;
 
-    let spec = row("token/sol").effort_with_none("medium");
+    let spec = row("test/coerces-none").effort_with_none("medium");
     let client = client_with_pool(spec, &address, keyed(&["k1"]));
 
     ok_json(
@@ -1189,7 +1186,7 @@ async fn the_prompt_estimate_describes_the_callers_body_not_the_payload() {
 }
 
 // ---------------------------------------------------------------------------
-// Credentials, headers, and the two drain shapes
+// Credentials, headers, and the drain shape
 // ---------------------------------------------------------------------------
 
 /// The credential-less relays pin `defaultHeaders: { Authorization: null }`
@@ -1312,7 +1309,7 @@ async fn a_draining_pool_sends_every_credential_once() {
 
     let (address, upstream) = provider(vec![not_found("a"), not_found("b"), not_found("c")]).await;
 
-    let spec = row("nvidia/glm-5.3").drained(CredentialAdvance::NextOnEveryRotation);
+    let spec = row("nvidia/glm-5.3").drained();
     let client = client_with_pool(spec, &address, keyed(&["k1", "k2", "k3"]));
 
     assert!(client.is_discoverable(), "a healthy row is discoverable");
@@ -1352,51 +1349,6 @@ async fn a_draining_pool_sends_every_credential_once() {
     );
 }
 
-/// The Makora drain shape is the OTHER one: `getNewKey()` returns the entry it shifted OFF, so the
-/// first rotation re-sends the credential the cursor already holds, and only the second moves on
-/// (`makora-glm-5-3.ts:80-88`). A one-key pool therefore wastes exactly one retry before draining.
-#[tokio::test]
-async fn a_makora_pool_re_sends_its_head_before_it_advances() {
-    let not_found = || {
-        Reply::Error(
-            StatusCode::NOT_FOUND,
-            json!({ "error": { "message": "no model" } }),
-        )
-    };
-
-    // Two credentials: k1, k1, k2.
-    let (address, upstream) = provider(vec![not_found(), not_found(), not_found()]).await;
-    let spec = row("makora/glm-5.3").drained(CredentialAdvance::SameThenNext);
-    let two = client_with_pool(spec, &address, keyed(&["k1", "k2"]));
-
-    two.create(&json!({ "model": "x", "stream": false }))
-        .await
-        .expect_err("the pool runs out");
-
-    assert_eq!(
-        upstream.authorizations(),
-        vec!["Bearer k1", "Bearer k1", "Bearer k2"],
-        "the one-step lag the family's getNewKey shape produces"
-    );
-    assert_eq!(upstream.attempts(), 3);
-
-    // One credential (the live Makora pool has exactly one valid entry): k1, k1, then drain.
-    let (small_address, small_upstream) = provider(vec![not_found(), not_found()]).await;
-    let one = client_with_pool(spec, &small_address, keyed(&["solo"]));
-
-    one.create(&json!({ "model": "x", "stream": false }))
-        .await
-        .expect_err("one rotation, then the drain");
-
-    assert_eq!(
-        small_upstream.authorizations(),
-        vec!["Bearer solo", "Bearer solo"],
-        "a one-key pool retries once on the SAME key and then drains"
-    );
-    assert_eq!(small_upstream.attempts(), 2);
-    assert!(!one.is_discoverable());
-}
-
 /// After the drain, the row is HIDDEN but still ROUTABLE, and - the recorded deviation from the
 /// TypeScript - it keeps sending its LAST credential instead of dropping the header.
 #[tokio::test]
@@ -1410,7 +1362,7 @@ async fn a_drained_row_stays_routable_and_keeps_its_last_credential() {
     ])
     .await;
 
-    let spec = row("nvidia/deepseek-v4-flash").drained(CredentialAdvance::NextOnEveryRotation);
+    let spec = row("nvidia/deepseek-v4-flash").drained();
     let client = client_with_pool(spec, &address, keyed(&["only"]));
 
     client
@@ -2465,10 +2417,11 @@ async fn the_discoverability_table_matches_the_typescript_validity_matrix() {
         assert_eq!(client.is_discoverable(), want, "{label} credential");
     }
 
-    // `enabled:false` hides a row whose credential is perfectly valid (the 14 hidden rows).
+    // `enabled:false` hides a row whose credential is perfectly valid (the table's own
+    // hidden rows stay routable by id).
     let (address, _) = provider(vec![]).await;
     let hidden = client_with_pool(
-        row("makora/glm5-flash").hidden(),
+        row("nvidia/glm-5.3").hidden(),
         &address,
         pool_from(&vault_doc(
             r#"[{ "label": "Head", "value": "sk-head-head-head", "validity": "valid" }]"#,
@@ -2627,13 +2580,11 @@ fn the_row_builders_change_exactly_their_own_field() {
         }
     );
 
-    let drained = base.drained(CredentialAdvance::SameThenNext);
+    let drained = base.drained();
     assert_eq!(
         drained,
         ClientSpec {
-            behavior: Behavior::ChatCredentialDrain {
-                advance: CredentialAdvance::SameThenNext
-            },
+            behavior: Behavior::ChatCredentialDrain,
             ..base
         }
     );

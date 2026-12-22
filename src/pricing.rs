@@ -4,8 +4,7 @@
 //! (`packages/agentic/provider/src/model-class.ts:398-409` — `inputCost`, `outputCost`, `cacheCost`,
 //! each "dollars per ONE MILLION tokens") and the three derived getters at `:534-550`
 //! (`costInputTotal`, `costOutputTotal`, `costTotal`). Every concrete client pins its own published
-//! rates as `readonly inputCost = 0.72;`-style overrides (e.g.
-//! `packages/agentic/provider/src/makora/makora-glm-5-3.ts:32-39`), and the base class pins three
+//! rates as `readonly inputCost = 0.72;`-style overrides, and the base class pins three
 //! zeros, which is why [`Pricing::free`] exists: eight of the thirty-three registered rows render
 //! `$0.0000` - the whole Nvidia family plus `merge/kimi-k2-6` publish no price list at all,
 //! and `token/ds4-free`, `vultr/ds4free` and `vultr/qfn-free` publish free tiers whose
@@ -70,7 +69,7 @@ impl Pricing {
     }
 
     /// A published three-rate list, the way every concrete client pins one
-    /// (`makora-glm-5-3.ts:32-39`). `cache_write` starts at zero because no TypeScript row sets it.
+    /// (`readonly inputCost`-style overrides). `cache_write` starts at zero because no TypeScript row sets it.
     #[must_use]
     pub const fn per_million(input: f64, cache_read: f64, output: f64) -> Self {
         Self {

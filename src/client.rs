@@ -3,8 +3,8 @@
 //! # Typecrate port - source lineage and deviations
 //!
 //! TypeScript origin: `packages/agentic/provider/src/model-class.ts`, plus the
-//! per-provider differences the subclasses encode (`makora/makora-glm-5-3.ts`,
-//! `nvidia/nvidia-glm5-flash.ts`, `local/local-strata.ts`,
+//! per-provider differences the subclasses encode (`nvidia/nvidia-glm5-flash.ts`,
+//! `local/local-strata.ts`,
 //! `local/local-basalt.ts`, `merge/merge-*.ts`, `sail/*`, `vultr/*`,
 //! `token/*`, `open-router/*`).
 //!
@@ -107,25 +107,18 @@
 //! 404 [`crate::transport::TransportFailure`] and lets the route decide, which is
 //! the layer boundary the transport was built around.
 //!
-//! ## Two credential-drain shapes, not one
+//! ## The credential-drain shape
 //!
-//! The two credential-rotating families rotate DIFFERENTLY, and the difference is
-//! observable in the number of wasted retries:
-//!   * `nvidia/nvidia-glm5-flash.ts:13-18` shifts the pool head away and returns
-//!     the NEW head, so every rotation moves to a fresh key;
-//!   * `makora/makora-glm-5-3.ts:6-11` shifts the head off and returns THE REMOVED
-//!     entry, so the first rotation re-sends on the key that just failed, and only
-//!     later rotations advance. With Makora's single live key that is exactly one
-//!     wasted retry before the pool drains.
-//!
-//! Both are modelled, as [`CredentialAdvance`], because collapsing them would
-//! change which credential a request is served with - the property A4 pins.
+//! The credential-rotating family rotates ONE way: `nvidia/nvidia-glm5-flash.ts:13-18`
+//! shifts the pool head away and returns the NEW head, so every rotation moves to
+//! a fresh key, and the pool drains after `len` rotations. The former second shape
+//! (re-send the entry that was shifted off) left with the family that encoded it.
 //!
 //! ## Credential pools are per client, not per family
 //!
 //! DEVIATION (deliberate, recorded): the TypeScript keeps its rotation queue at
 //! MODULE scope, so it is shared by every sibling of a family
-//! (`nvidia/nvidia-glm5-flash.ts:9`, `makora/makora-glm-5-3.ts:5`, and the note in
+//! (`nvidia/nvidia-glm5-flash.ts:9`, and the note in
 //! `registry.ts` above the client array). Four Nvidia clients therefore share one
 //! six-key queue: a key drained by one sibling is gone for the others too.
 //!
@@ -147,7 +140,7 @@
 //! `enabled && hasValidApiKey`), read fresh by the catalog route on every request,
 //! "so a credential that changes on the instance (e.g. a key pool draining to an
 //! empty string) is reflected immediately" (`:375-377`). The drain is what sets
-//! `apiKey = ''` (`makora-glm-5-3.ts:86`, `nvidia-glm5-flash.ts:83`), and `''` is
+//! `apiKey = ''` (`nvidia-glm5-flash.ts:83`), and `''` is
 //! not a valid key. [`ModelClient::is_discoverable`] reproduces that: it is
 //! computed, never cached, and a drained client is hidden while staying routable.
 //!
@@ -189,7 +182,7 @@
 //! and leave the shared head alone: the caller, not a concurrent rotation, decides what it dials.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use serde_json::{Value, json};
@@ -241,21 +234,6 @@ impl RoutingVendor {
     }
 }
 
-/// How a credential pool advances when a request rotates.
-///
-/// See the module section "Two credential-drain shapes, not one".
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CredentialAdvance {
-    /// Shift the failed head away and serve the NEW head - Nvidia's `getNewKey`
-    /// (`nvidia-glm5-flash.ts:13-18`: `keyList.shift()` then `keyList[0]`).
-    NextOnEveryRotation,
-    /// Serve the entry that was just shifted OFF - Makora's `getNewKey`
-    /// (`makora-glm-5-3.ts:6-11`: `const key = keyList.shift(); return KEYS[key]`).
-    /// The first rotation therefore re-sends on the credential that just failed;
-    /// the pool still shrinks by one either way, so the drain is not postponed.
-    SameThenNext,
-}
-
 /// The request shape one row speaks, and how it fails over.
 ///
 /// Closed set: `crate::clients` covers every registered TypeScript client with
@@ -280,12 +258,9 @@ pub enum Behavior {
     /// endpoints are individually named in the TypeScript.
     ChatKeylessRelay,
     /// Chat Completions against one fixed upstream whose CREDENTIAL pool rotates on
-    /// a 404 (`makora/*` with [`CredentialAdvance::SameThenNext`], `nvidia/*` with
-    /// [`CredentialAdvance::NextOnEveryRotation`]).
-    ChatCredentialDrain {
-        /// Which drain shape the family uses.
-        advance: CredentialAdvance,
-    },
+    /// a 404 (`nvidia/*`): every rotation shifts the failed head away and serves
+    /// the NEW head (`nvidia-glm5-flash.ts:13-18`), until the pool drains.
+    ChatCredentialDrain,
     /// The `StandardClient` base `create()` verbatim: the body is model-clamped and
     /// forwarded to the native Responses API untouched (`model-class.ts:922-924`).
     ///
@@ -308,7 +283,7 @@ impl Behavior {
             Self::ChatPlain
             | Self::ChatRouted { .. }
             | Self::ChatKeylessRelay
-            | Self::ChatCredentialDrain { .. } => CHAT_COMPLETIONS_PATH,
+            | Self::ChatCredentialDrain => CHAT_COMPLETIONS_PATH,
         }
     }
 
@@ -323,7 +298,7 @@ impl Behavior {
     /// (`model-class.ts:388-390` reading `hasValidApiKey` fresh).
     #[must_use]
     pub const fn drains_credentials(&self) -> bool {
-        matches!(self, Self::ChatCredentialDrain { .. })
+        matches!(self, Self::ChatCredentialDrain)
     }
 
     /// Whether a 404 can be answered by rotating an ENDPOINT rather than a
@@ -553,15 +528,10 @@ struct Inner {
     accounting: Accounting,
     /// Set once the credential pool has been drained past its last entry, which is
     /// the Rust spelling of the TypeScript's `this.apiKey = ''`
-    /// (`makora-glm-5-3.ts:86`, `nvidia-glm5-flash.ts:83`). Sticky: the TypeScript's
+    /// (`nvidia-glm5-flash.ts:83`). Sticky: the TypeScript's
     /// module-level queue never refills either, so a drained row stays hidden for
     /// the rest of the process.
     drained: AtomicBool,
-    /// Rotations this row has performed, which is what makes
-    /// [`CredentialAdvance::SameThenNext`] reproducible: Makora's first rotation
-    /// re-sends on the credential the cursor already holds, and only the second
-    /// advances it.
-    rotations: AtomicUsize,
 }
 
 impl ModelClient {
@@ -578,7 +548,6 @@ impl ModelClient {
                 transport,
                 accounting: Accounting::new(),
                 drained: AtomicBool::new(false),
-                rotations: AtomicUsize::new(0),
             }),
         }
     }
@@ -767,7 +736,6 @@ impl ModelClient {
     /// state rebuilds the client.
     pub fn reset_rotation(&self) {
         self.inner.transport.reset_rotation();
-        self.inner.rotations.store(0, Ordering::SeqCst);
     }
 
     // -- the call point -----------------------------------------------------
@@ -1048,7 +1016,7 @@ impl ModelClient {
     pub fn switch_base_url(&self) -> bool {
         match self.inner.spec.behavior {
             Behavior::ChatKeylessRelay => self.rotate_endpoint(),
-            Behavior::ChatCredentialDrain { advance } => self.rotate_credential(advance),
+            Behavior::ChatCredentialDrain => self.rotate_credential(),
             Behavior::ChatPlain | Behavior::ChatRouted { .. } | Behavior::ResponsesPassthrough => {
                 false
             }
@@ -1131,28 +1099,15 @@ impl ModelClient {
         );
     }
 
-    /// The credential axis, per the family's drain shape.
-    fn rotate_credential(&self, advance: CredentialAdvance) -> bool {
-        // One counter, one increment per rotation, read BEFORE the increment so the
-        // value names this rotation's ordinal (0-based).
-        //
-        // Makora's `getNewKey` returns the entry it SHIFTED OFF, so the first
-        // rotation re-sends on the credential the cursor already points at; the
-        // pool has still shrunk, so the second rotation is a different credential (or
-        // the drain). A cursor that only ever moves forward needs this ordinal to
-        // reproduce that one-step lag.
-        let rotation = self.inner.rotations.fetch_add(1, Ordering::SeqCst);
-
-        if advance == CredentialAdvance::SameThenNext && rotation == 0 {
-            return true;
-        }
-
+    /// The credential axis: shift the failed head away and serve the NEW head
+    /// (`nvidia-glm5-flash.ts:13-18`), one credential per rotation.
+    fn rotate_credential(&self) -> bool {
         if self.inner.transport.rotate_credential().is_some() {
             return true;
         }
 
-        // The pool is empty: `apiKey = ''` (`nvidia-glm5-flash.ts:83`,
-        // `makora-glm-5-3.ts:86`), which the `drained` flag stands in for. Sticky,
+        // The pool is empty: `apiKey = ''` (`nvidia-glm5-flash.ts:83`), which the
+        // `drained` flag stands in for. Sticky,
         // because a drained module-level queue never refills either.
         self.inner.drained.store(true, Ordering::SeqCst);
 

@@ -664,7 +664,7 @@ async fn headers_arrive_in_one_canonical_order() {
 }
 
 /// Every streaming client sends `stream_options: { include_usage: true }` only for a streaming
-/// request, in its own `create()` (32 client files; `nvidia/nvidia-glm5-flash.ts:76`, `local/local-strata.ts:233`, `makora/makora-glm-5-3.ts:79`), which explains why the pair must agree: the OpenAI contract
+/// request, in its own `create()` (the client files each pin it; `nvidia/nvidia-glm5-flash.ts:76`, `local/local-strata.ts:233`), which explains why the pair must agree: the OpenAI contract
 /// rejects `stream_options` when `stream` is falsy. A non-streaming body therefore loses the key
 /// ENTIRELY - never `"stream_options": null` - which is what `JSON.stringify` drops in TS and what
 /// `prepare_body` removes here.
@@ -1445,7 +1445,7 @@ async fn a_pinned_retry_stays_on_the_pinned_endpoint() {
 ///
 /// The endpoint axis moved to a `fetch_max` head precisely because it does not hand out slots; the
 /// credential axis still does, because taking a key out of the pool takes it out for every caller
-/// (`nvidia-glm5-flash.ts:13-18`, `makora-glm-5-3.ts:6-11`). That is what makes the exactness of
+/// (`nvidia-glm5-flash.ts:13-18`). That is what makes the exactness of
 /// `advance` observable from outside the module, and the assertion is an exact multiset rather than a
 /// property: eight entries give seven claims, so twenty racers must produce those seven values once
 /// each plus thirteen exhaustion answers. The pre-fix `advance` returned a post-hoc `load`, so two

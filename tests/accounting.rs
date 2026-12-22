@@ -9,8 +9,9 @@
 use typecrate_provider::accounting::{Accounting, Counters, StreamRecord, Totals};
 use typecrate_provider::pricing::Pricing;
 
-/// The rates `makora/makora-glm-5-3.ts:32-39` pins, used wherever a dollar figure is asserted.
-fn makora_pricing() -> Pricing {
+/// Arbitrary non-zero rates used wherever a dollar figure is asserted. The figures are test
+/// data only - they pin no live row's price list; the arithmetic under test is the TypeScript's.
+fn sample_pricing() -> Pricing {
     Pricing::per_million(0.72, 0.12, 2.38)
 }
 
@@ -37,9 +38,9 @@ fn a_fresh_ledger_is_all_zeros_with_no_baseline() {
 
     assert_eq!(accounting.counters(), ZERO);
     assert_eq!(accounting.last_request_tokens(), 0);
-    assert_eq!(accounting.input_cost(&makora_pricing()), 0.0);
-    assert_eq!(accounting.output_cost(&makora_pricing()), 0.0);
-    assert_eq!(accounting.total_cost(&makora_pricing()), 0.0);
+    assert_eq!(accounting.input_cost(&sample_pricing()), 0.0);
+    assert_eq!(accounting.output_cost(&sample_pricing()), 0.0);
+    assert_eq!(accounting.total_cost(&sample_pricing()), 0.0);
 }
 
 #[test]
@@ -335,11 +336,11 @@ fn the_cost_is_the_lifetime_tokens_at_the_pinned_rates_computed_on_read() {
     // print, because these products are binary-inexact floats and only their rendered form is
     // exact (the deployed formatter is `($X.XX)`, `private-chat-completion.ts:49-61`).
     assert_eq!(
-        format!("{:.4}", accounting.input_cost(&makora_pricing())),
+        format!("{:.4}", accounting.input_cost(&sample_pricing())),
         "0.1080"
     );
     assert_eq!(
-        format!("{:.4}", accounting.output_cost(&makora_pricing())),
+        format!("{:.4}", accounting.output_cost(&sample_pricing())),
         "0.0238"
     );
 
@@ -347,8 +348,8 @@ fn the_cost_is_the_lifetime_tokens_at_the_pinned_rates_computed_on_read() {
     // (`model-class.ts:546-548`) - asserted as the same expression, so the identity is exact in
     // floating point rather than approximated.
     assert_eq!(
-        accounting.total_cost(&makora_pricing()),
-        accounting.input_cost(&makora_pricing()) + accounting.output_cost(&makora_pricing())
+        accounting.total_cost(&sample_pricing()),
+        accounting.input_cost(&sample_pricing()) + accounting.output_cost(&sample_pricing())
     );
 
     // A pricing change is reflected immediately, because nothing is accumulated per request: this
@@ -359,8 +360,8 @@ fn the_cost_is_the_lifetime_tokens_at_the_pinned_rates_computed_on_read() {
 
     assert_eq!(accounting.output_cost(&Pricing::free()), 0.0);
     assert_eq!(
-        accounting.input_cost(&makora_pricing()),
-        makora_pricing().cost_input(150_000, 0)
+        accounting.input_cost(&sample_pricing()),
+        sample_pricing().cost_input(150_000, 0)
     );
 }
 
@@ -378,11 +379,11 @@ fn a_cached_prefix_is_priced_at_the_cache_rate_and_only_at_that_rate() {
         "the replayed prefix is the second request's whole prior body"
     );
     assert_eq!(
-        accounting.input_cost(&makora_pricing()),
-        makora_pricing().cost_input(120_000, 100_000)
+        accounting.input_cost(&sample_pricing()),
+        sample_pricing().cost_input(120_000, 100_000)
     );
     assert_eq!(
-        format!("{:.4}", accounting.input_cost(&makora_pricing())),
+        format!("{:.4}", accounting.input_cost(&sample_pricing())),
         "0.0984",
         "0.12M x $0.72 (0.0864) plus 0.1M x $0.12 (0.012)"
     );

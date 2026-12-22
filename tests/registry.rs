@@ -2,15 +2,15 @@
 //!
 //! Coverage of the acceptance list, by test letter:
 //!   * A4 - `d` (the nvidia credential pool is the vault document in order, and rotation walks
-//!     it), `e` (the makora `same-then-next` advance against a one-entry pool), `f` (the local
+//!     it), `f` (the local
 //!     relays rotate their NAMED endpoints in document order);
-//!   * A5 - the drain half of `d`, `e` and `f`, plus `c`, which reconciles the discoverable
+//!   * A5 - the drain half of `d` and `f`, plus `c`, which reconciles the discoverable
 //!     subset with the artifact;
 //!   * A6 - `i` (a hostile relay label blocks the build and is never echoed), with the real
 //!     artifact labels in `f` and the allow-list itself pinned in `tests/clients.rs`;
-//!   * A7 - `a` and `c` (alphabetical id order, the 23 discoverable ids, the 6 hidden ids, and the
+//!   * A7 - `a` and `c` (alphabetical id order, the 19 discoverable ids, the 6 hidden ids, and the
 //!     one model the table omits);
-//!   * A8 - `b`, which projects every field of all 29 rows: that projection IS the row recipe
+//!   * A8 - `b`, which projects every field of all 25 rows: that projection IS the row recipe
 //!     the next task builds on;
 //!   * A9 - `g`, `h`, `j`, `k`, `l`, `m`: the public shapes, and the fact that a refused build
 //!     is a named problem list rather than a coercion.
@@ -18,7 +18,7 @@
 //! Credential VALUES never appear in this file: every assertion about a pool entry names its
 //! LABEL, and the leak check in `i` proves the refusal message does not echo a value either.
 
-use typecrate_provider::client::{Behavior, ClientSpec, CredentialAdvance, DEFAULT_CONTEXT_LENGTH};
+use typecrate_provider::client::{Behavior, ClientSpec, DEFAULT_CONTEXT_LENGTH};
 use typecrate_provider::clients;
 use typecrate_provider::pricing::Pricing;
 use typecrate_provider::registry::Registry;
@@ -227,13 +227,13 @@ fn artifact_labels(vault: &VaultConfig, vendor: &str, slot: &str) -> Vec<String>
 // A7 / A8: the table
 // ---------------------------------------------------------------------------
 
-/// The 29 routing ids, sorted alphabetically by `id` - a deliberate deviation from the
+/// The 25 routing ids, sorted alphabetically by `id` - a deliberate deviation from the
 /// TypeScript's `privateClients` registration order, because `config/provider/**/*.json` carries no
 /// `order` field and file names are free-form. The single omission is `daytona/qwen3.8-27b`;
 /// `token/glm5free`, `vultr/kimi3`, `local/mistral`, `local/muse` and `local/qwen` are
 /// config/provider rows with no current TypeScript registry counterpart.
 #[test]
-fn a_the_table_carries_twenty_nine_rows_sorted_by_id() {
+fn a_the_table_carries_twenty_five_rows_sorted_by_id() {
     let ids: Vec<&str> = clients::CLIENTS.iter().map(|row| row.id).collect();
 
     assert_eq!(
@@ -244,9 +244,6 @@ fn a_the_table_carries_twenty_nine_rows_sorted_by_id() {
             "local/muse",
             "local/qwen",
             "local/strata",
-            "makora/ds4-flash",
-            "makora/glm-5.3",
-            "makora/glm5-flash",
             "nvidia/deepseek-v4-flash",
             "nvidia/ds4-flash",
             "nvidia/glm-5.3",
@@ -260,7 +257,6 @@ fn a_the_table_carries_twenty_nine_rows_sorted_by_id() {
             "token/glm-5.3",
             "token/glm-5.3-flash",
             "token/glm5free",
-            "token/sol",
             "vultr/ds4-flash",
             "vultr/ds4free",
             "vultr/glm-5.3",
@@ -269,7 +265,7 @@ fn a_the_table_carries_twenty_nine_rows_sorted_by_id() {
             "vultr/mimo-2-6",
             "vultr/qfn-free",
         ],
-        "twenty-nine rows, sorted by id, and the TypeScript's twenty-five minus daytona plus token/glm5free, vultr/kimi3 and the three local relay rows"
+        "twenty-five rows, sorted by id, and the TypeScript's twenty-two minus daytona plus token/glm5free, vultr/kimi3 and the three local relay rows"
     );
 
     assert_eq!(
@@ -328,10 +324,7 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
                     typecrate_provider::client::RoutingVendor::OpenAI => "routed:openai",
                 },
                 Behavior::ChatKeylessRelay => "relay",
-                Behavior::ChatCredentialDrain { advance } => match advance {
-                    CredentialAdvance::SameThenNext => "drain:same-then-next",
-                    CredentialAdvance::NextOnEveryRotation => "drain:next-on-every-rotation",
-                },
+                Behavior::ChatCredentialDrain => "drain:next-on-every-rotation",
                 Behavior::ResponsesPassthrough => "responses",
             },
             (
@@ -352,32 +345,6 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
     actual.sort_by_key(|row| row.0);
 
     let mut expected = vec![
-        row(
-            "makora/glm-5.3",
-            "Makora",
-            "zai-org/GLM-5.3",
-            "makora",
-            Some("makora_api_keys"),
-            "makora_api_endpoints",
-            "drain:same-then-next",
-            (0.72, 0.12, 2.38),
-            true,
-            None,
-            false,
-        ),
-        row(
-            "makora/ds4-flash",
-            "Makora",
-            "deepseek-ai/DeepSeek-V4.1-Flash-1214",
-            "makora",
-            Some("makora_api_keys"),
-            "makora_api_endpoints",
-            "drain:same-then-next",
-            (0.09, 0.02, 0.20),
-            true,
-            Some("max"),
-            false,
-        ),
         row(
             "local/strata",
             "Local",
@@ -454,19 +421,6 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             (1.40, 0.26, 4.40),
             true,
             None,
-            false,
-        ),
-        row(
-            "makora/glm5-flash",
-            "Makora",
-            "zai-org/GLM-5.3-Flash",
-            "makora",
-            Some("makora_api_keys"),
-            "makora_api_endpoints",
-            "drain:same-then-next",
-            (0.14, 0.02, 0.47),
-            true,
-            Some("max"),
             false,
         ),
         row(
@@ -652,19 +606,6 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             false,
         ),
         row(
-            "token/sol",
-            "Token",
-            "openai/gpt-6.1-sol",
-            "token",
-            Some("token_api_keys"),
-            "token_api_endpoints",
-            "plain",
-            (2.0, 0.1, 10.0),
-            true,
-            Some("medium"),
-            true,
-        ),
-        row(
             "sail/ds4-flash",
             "Sail",
             "deepseek-ai/DeepSeek-V4.1-Flash-1017",
@@ -819,10 +760,10 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             .iter()
             .filter(|row| row.pricing != Pricing::free())
             .count(),
-        21,
+        17,
         "eight rows price at zero (the four-row nvidia family, whose rates the TypeScript \
          leaves at zero, and the four free rows token/ds4-free, token/glm5free, \
-         vultr/ds4free and vultr/qfn-free), and 21 carry the documented ones (the four local \
+         vultr/ds4free and vultr/qfn-free), and 17 carry the documented ones (the four local \
          relays share basalt's rates)"
     );
 }
@@ -842,7 +783,7 @@ fn c_the_live_artifact_builds_every_row_and_the_discoverable_subset_matches_the_
     };
     let registry = Registry::try_new(&vault).unwrap_or_else(|error| panic!("{error}"));
 
-    assert_eq!(registry.clients().len(), 29);
+    assert_eq!(registry.clients().len(), 25);
     assert_eq!(
         registry
             .clients()
@@ -865,9 +806,6 @@ fn c_the_live_artifact_builds_every_row_and_the_discoverable_subset_matches_the_
             "local/mistral",
             "local/muse",
             "local/qwen",
-            "makora/ds4-flash",
-            "makora/glm-5.3",
-            "makora/glm5-flash",
             "sail/ds4-flash",
             "sail/glm5",
             "sail/glm5-flash",
@@ -876,7 +814,6 @@ fn c_the_live_artifact_builds_every_row_and_the_discoverable_subset_matches_the_
             "token/glm-5.3",
             "token/glm-5.3-flash",
             "token/glm5free",
-            "token/sol",
             "vultr/ds4-flash",
             "vultr/ds4free",
             "vultr/glm-5.3",
@@ -885,7 +822,7 @@ fn c_the_live_artifact_builds_every_row_and_the_discoverable_subset_matches_the_
             "vultr/mimo-2-6",
             "vultr/qfn-free",
         ],
-        "A7: twenty-three discoverable rows, in alphabetical id order"
+        "A7: nineteen discoverable rows, in alphabetical id order"
     );
 
     // The other half of the same fact: six rows are not in the catalog, and their order is
@@ -1078,71 +1015,6 @@ fn d_the_nvidia_credential_pool_is_the_document_order_and_rotation_walks_it_once
         Some("Erosire"),
         "the clone moved the shared cursor"
     );
-}
-
-/// The makora pool: one entry, and the `same-then-next` advance the family's `getNewKey`
-/// implements (it returns the entry it shifted OFF). The observable consequence on a one-entry
-/// pool is one wasted retry, then the drain.
-#[test]
-fn e_a_one_entry_pool_repeats_its_head_once_and_then_drains() {
-    let Some(vault) = artifact("e_a_one_entry_pool_repeats_its_head_once_and_then_drains") else {
-        return;
-    };
-    let registry = Registry::try_new(&vault).unwrap_or_else(|error| panic!("{error}"));
-    let client = registry
-        .find("makora/glm-5.3")
-        .expect("the row is registered");
-
-    let declared = artifact_labels(&vault, "makora", "makora_api_keys");
-    assert_eq!(declared, vec!["Sau"], "the artifact files one makora key");
-    assert_eq!(client.credential_label().as_deref(), Some("Sau"));
-
-    // Rotation #0 hands back the SAME credential (`makora-glm-5-3.ts:6-11`), so the first
-    // failover is a retry on the key that just failed.
-    assert!(client.switch_base_url(), "the first rotation succeeds");
-    assert_eq!(
-        client.credential_label().as_deref(),
-        Some("Sau"),
-        "the same-then-next advance re-sends the entry the cursor already pointed at"
-    );
-    assert!(
-        client.is_discoverable(),
-        "the row is still routable: the pool has not run out yet"
-    );
-
-    // Rotation #1 has nothing left to advance to, and that is the drain.
-    assert!(
-        !client.switch_base_url(),
-        "the second rotation finds no credential"
-    );
-    assert!(
-        !client.is_discoverable(),
-        "A5: the drain flips the catalog flag"
-    );
-    assert!(!client.switch_base_url(), "and it stays flipped");
-
-    // Each row owns its OWN pool AND its own rotation ordinal: the sibling makora row was
-    // untouched by that drain, so it starts its own `same-then-next` sequence - one retry on the
-    // shared credential, then its own drain.
-    let sibling = registry
-        .find("makora/glm5-flash")
-        .expect("the row is registered");
-
-    assert!(
-        sibling.is_discoverable(),
-        "the drain of one row does not drain the rows that share its vault slot"
-    );
-    assert_eq!(sibling.credential_label().as_deref(), Some("Sau"));
-    assert!(
-        sibling.switch_base_url(),
-        "the sibling is at its own rotation #0, so this is the retry"
-    );
-    assert!(sibling.is_discoverable());
-    assert!(
-        !sibling.switch_base_url(),
-        "the sibling's own rotation #1 has nothing to advance to"
-    );
-    assert!(!sibling.is_discoverable(), "and it drains independently");
 }
 
 /// The relay axis: a credential-less relay rotates its NAMED endpoints, publishes each name as
@@ -1555,9 +1427,7 @@ fn k_a_miswired_row_is_refused_by_name_never_repaired() {
     // catalog - the one thing that shape exists for.
     let mut row = PROBE;
     row.credential_slot = None;
-    row.behavior = Behavior::ChatCredentialDrain {
-        advance: CredentialAdvance::SameThenNext,
-    };
+    row.behavior = Behavior::ChatCredentialDrain;
     let error = Registry::try_from_rows(&[row], &vault_doc(KEYS))
         .expect_err("a drain row with no credential axis is refused");
     assert_eq!(
@@ -1698,8 +1568,8 @@ fn m_the_process_registry_installs_once_and_aggregates_every_row_ledger() {
     let kept = Registry::initialize_process(&conflicting)
         .unwrap_or_else(|error| panic!("a second install returns the first: {error}"));
     assert!(std::ptr::eq(installed, kept), "no rebuild, no reset");
-    assert_eq!(installed.clients().len(), 29);
-    assert_eq!(installed.discoverable_ids().len(), 23);
+    assert_eq!(installed.clients().len(), 25);
+    assert_eq!(installed.discoverable_ids().len(), 19);
 
     // The roll-up: `aggregate()` is the field-by-field sum of the row ledgers, and cost is
     // deliberately NOT part of it (each row prices its own tokens at its own rates).

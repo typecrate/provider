@@ -4,7 +4,7 @@
 //!
 //! Every row lives in its own file under a per-provider folder
 //! (`config/provider/vultr/vultr-glm5.json`,
-//! `config/provider/makora/makora-glm5.json`, …). `build.rs` parses and validates
+//! `config/provider/nvidia/nvidia-glm5.json`, …). `build.rs` parses and validates
 //! the whole tree recursively, then writes
 //! `$OUT_DIR/model_rows.rs`, which this module includes as `CLIENTS`. There is no
 //! hand-written row table here: adding, removing or repricing a model is a JSON
@@ -66,7 +66,7 @@
 //! value, an id collides, or the method and the pools contradict each other. See
 //! `crate::registry::Registry::try_new`.
 
-use crate::client::{Behavior, ClientSpec, CredentialAdvance, RoutingVendor};
+use crate::client::{Behavior, ClientSpec, RoutingVendor};
 use crate::transport::KeylessHeaderPolicy;
 
 impl ClientSpec {
@@ -79,10 +79,11 @@ impl ClientSpec {
         self
     }
 
-    /// The row rotates a CREDENTIAL pool on a 404 (`makora/*`, `nvidia/*`).
+    /// The row rotates a CREDENTIAL pool on a 404 (`nvidia/*`): every rotation
+    /// shifts the failed head away and serves the NEW head.
     #[must_use]
-    pub const fn drained(mut self, advance: CredentialAdvance) -> Self {
-        self.behavior = Behavior::ChatCredentialDrain { advance };
+    pub const fn drained(mut self) -> Self {
+        self.behavior = Behavior::ChatCredentialDrain;
 
         self
     }

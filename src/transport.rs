@@ -44,7 +44,7 @@
 //!     ([`Transport::verify_endpoint`]).
 //!   * The CREDENTIAL cursor stays a claim-a-slot cursor, advanced by [`advance`]: the credential
 //!     families hand the NEXT caller a key that has been taken out of the pool
-//!     (`nvidia-glm5-flash.ts:13-18`, `makora-glm-5-3.ts:6-11`), which IS a per-rotation claim
+//!     (`nvidia-glm5-flash.ts:13-18`), which IS a per-rotation claim
 //!     rather than a verification.
 //!
 //! Why the head is `fetch_max` and the old endpoint cursor was a compare-and-swap: a CAS-advance
@@ -647,7 +647,7 @@ impl Policy {
 }
 
 /// `stream_options` for a streaming request (`nvidia-glm5-flash.ts:64-79`, and the identical
-/// `makora/makora-glm-5-3.ts` rule).
+/// rule every streaming client family repeats).
 ///
 /// Emitted ONLY on a streaming request that opted in, and ABSENT - never `null` - otherwise: the
 /// OpenAI contract rejects `stream_options` on a non-streaming request

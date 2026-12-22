@@ -395,8 +395,7 @@ fn check_row_shape(row: &ClientSpec, problems: &mut Vec<String>) {
         );
     }
 
-    if matches!(row.behavior, Behavior::ChatCredentialDrain { .. }) && row.credential_slot.is_none()
-    {
+    if matches!(row.behavior, Behavior::ChatCredentialDrain) && row.credential_slot.is_none() {
         note(
             "a credential-draining row has no credential slot, so it drains nothing and \
              could never flip off the catalog",
@@ -537,7 +536,7 @@ fn build_endpoints(
 ///
 /// THE FILTER QUESTION, answered because it changes deployed behaviour. The vault classifies
 /// each entry and [`VaultSlot::usable`] exists; this port deliberately uses
-/// [`VaultSlot::entries`], because the TypeScript's pool is `Object.keys(MAKORA_API_KEYS)` -
+/// [`VaultSlot::entries`], because the TypeScript's pool is `Object.keys(FAMILY_API_KEYS)` -
 /// every entry, valid or not. `open_router` is the live proof: its single entry classifies
 /// `invalid`, yet the deployed client still constructs with that placeholder value, still
 /// sends `Authorization: Bearer NotAvailable`, and stays routable by id - it is only removed

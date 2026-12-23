@@ -14,7 +14,7 @@
         "output": 0.6
     },
     "enabled": true,
-    "reasoning_effort": "xhigh",
+    "reasoning_effort": "high",
     "output_cap": 32768,
     "context_length": 262144
 }

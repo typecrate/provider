@@ -576,7 +576,7 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             "relay",
             (0.10, 0.01, 0.60),
             true,
-            Some("xhigh"),
+            Some("high"),
             false,
         ),
         row(

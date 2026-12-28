@@ -9,5 +9,7 @@
     },
     "behavior": "chat-credential-drain",
     "enabled": false,
-    "context_length": 262144
+    "context_length": 1048576,
+    "input_modalities": ["text", "image"],
+    "supported_efforts": ["max", "high", "low"]
 }

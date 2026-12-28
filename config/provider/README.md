@@ -54,6 +54,8 @@ is the alphabetical order of `id`.
     },
     "enabled": true,
     "reasoning_effort": "max",
+    "input_modalities": ["text", "image"],
+    "supported_efforts": ["low", "high", "max"],
     "context_length": 262144
 }
 ```
@@ -72,7 +74,9 @@ is the alphabetical order of `id`.
 | `routing_vendor` | routed only | `telnyx`, `pareto`, `modal`, `deepinfra`, `openai` — injected as the body's `vendor`. |
 | `pricing` | no | USD per ONE MILLION tokens. Omit for a row with no published rates (renders `$0.0000`). |
 | `enabled` | no (default `true`) | `false` keeps the row routable by id but removes it from `/models`. |
-| `reasoning_effort` | no | Default injected when the caller sends none. |
+| `reasoning_effort` | no | Default injected when the caller sends none. When `supported_efforts` is nonempty, this also becomes `/models` `reasoning.default_effort`; it remains a request-injection default, not a supported-effort list. |
+| `input_modalities` | no (default `["text"]`) | Exact input modalities published as `/models` `architecture.input_modalities`. Declare every supported modality explicitly. |
+| `supported_efforts` | no (default `[]`) | Exact reasoning efforts published as `/models` `reasoning.supported_efforts`. A nonempty list emits `reasoning`; `default_effort` is `reasoning_effort` or explicit `null`. An empty list omits `reasoning` entirely. |
 | `coerce_none_effort` | no (default `false`) | Treat an explicit `'none'` as "not provided" and inject `reasoning_effort` (no live row sets it today). |
 | `output_cap` | no | Rewrite the request's `max_tokens` to this value (local relays: 32768). |
 | `usage_option` | no (default `true`) | `false` stops injecting `stream_options.include_usage`. |

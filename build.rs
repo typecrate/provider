@@ -59,6 +59,12 @@ struct ModelConfig {
     usage_option: bool,
     #[serde(default = "default_context_length")]
     context_length: u32,
+    // Missing catalog metadata keeps existing rows text-only and non-reasoning;
+    // an explicitly empty input list overrides the text-only default.
+    #[serde(default = "default_input_modalities")]
+    input_modalities: Vec<String>,
+    #[serde(default)]
+    supported_efforts: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -115,6 +121,11 @@ fn usage_option_by_default() -> bool {
 
 fn default_context_length() -> u32 {
     DEFAULT_CONTEXT_LENGTH
+}
+
+/// Backward-compatible architecture default for rows that omit `input_modalities`.
+fn default_input_modalities() -> Vec<String> {
+    vec!["text".to_owned()]
 }
 
 fn main() -> ExitCode {
@@ -514,12 +525,37 @@ fn render(rows: &[(String, ModelConfig)]) -> String {
             out.push_str("    .without_usage_option()\n");
         }
 
+        // Catalog capabilities are declarative: always render both builders so the
+        // parsed defaults and explicit JSON values follow the same generated path.
+        out.push_str(&render_catalog_capabilities(config));
         let _ = writeln!(out, "    .context_length({}),", config.context_length);
     }
 
     out.push_str("];\n");
 
     out
+}
+
+/// Renders the two catalog capability builders as one chain fragment. Keeping this
+/// separate makes the default and explicit-metadata wire format testable without
+/// scanning every production row.
+fn render_catalog_capabilities(config: &ModelConfig) -> String {
+    format!(
+        "    .input_modalities(&{})\n    .supported_efforts(&{})\n",
+        string_slice(&config.input_modalities),
+        string_slice(&config.supported_efforts),
+    )
+}
+
+/// Escapes each configured string with Rust `Debug` formatting and renders a slice literal.
+fn string_slice(values: &[String]) -> String {
+    let values = values
+        .iter()
+        .map(|value| literal(value))
+        .collect::<Vec<_>>()
+        .join(", ");
+
+    format!("[{values}]")
 }
 
 fn routing_vendor_code(vendor: RoutingVendor) -> &'static str {
@@ -534,4 +570,66 @@ fn routing_vendor_code(vendor: RoutingVendor) -> &'static str {
 
 fn literal(value: &str) -> String {
     format!("{value:?}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ModelConfig, render_catalog_capabilities};
+
+    fn synthetic_config(metadata: &str) -> ModelConfig {
+        let document = format!(
+            r#"{{
+                "id": "test/synthetic",
+                "provider": "Test",
+                "model": "synthetic",
+                "vault": {{
+                    "vendor": "test",
+                    "credential_slot": "test_api_keys",
+                    "endpoint_slot": "test_api_endpoints"
+                }},
+                "behavior": "chat-plain",
+                "context_length": 262144
+                {metadata}
+            }}"#
+        );
+
+        serde_json::from_str(&document).expect("the synthetic model config parses")
+    }
+
+    #[test]
+    fn omitted_catalog_metadata_renders_text_only_defaults() {
+        let config = synthetic_config("");
+
+        assert_eq!(config.input_modalities, vec![String::from("text")]);
+        assert_eq!(config.supported_efforts, Vec::<String>::new());
+        assert_eq!(
+            render_catalog_capabilities(&config),
+            "    .input_modalities(&[\"text\"])\n    .supported_efforts(&[])\n"
+        );
+    }
+
+    #[test]
+    fn explicit_catalog_metadata_renders_every_declared_value() {
+        let config = synthetic_config(
+            r#", "input_modalities": ["text", "image"],
+                "supported_efforts": ["low", "high", "max"]"#,
+        );
+
+        assert_eq!(
+            config.input_modalities,
+            vec![String::from("text"), String::from("image")]
+        );
+        assert_eq!(
+            config.supported_efforts,
+            vec![
+                String::from("low"),
+                String::from("high"),
+                String::from("max")
+            ]
+        );
+        assert_eq!(
+            render_catalog_capabilities(&config),
+            "    .input_modalities(&[\"text\", \"image\"])\n    .supported_efforts(&[\"low\", \"high\", \"max\"])\n"
+        );
+    }
 }

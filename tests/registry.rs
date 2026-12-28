@@ -18,7 +18,7 @@
 //! Credential VALUES never appear in this file: every assertion about a pool entry names its
 //! LABEL, and the leak check in `i` proves the refusal message does not echo a value either.
 
-use typecrate_provider::client::{Behavior, ClientSpec, DEFAULT_CONTEXT_LENGTH};
+use typecrate_provider::client::{Behavior, ClientSpec};
 use typecrate_provider::clients;
 use typecrate_provider::pricing::Pricing;
 use typecrate_provider::registry::Registry;
@@ -719,7 +719,6 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
         // Every live row speaks chat completions and asks for usage on a stream; the Responses
         // passthrough variant has no live row, so the flag is uniformly true here.
         assert!(row.requires_usage_option, "{}", row.id);
-        assert_eq!(row.context_length, DEFAULT_CONTEXT_LENGTH, "{}", row.id);
 
         // The keyless-header policy follows the row shape exactly: only a row with no
         // credential slot may suppress the header.
@@ -765,6 +764,189 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
          leaves at zero, and the four free rows token/ds4-free, token/glm5free, \
          vultr/ds4free and vultr/qfn-free), and 17 carry the documented ones (the four local \
          relays share basalt's rates)"
+    );
+}
+
+/// A8 metadata: every declarative row pins the exact context window, ordered input modalities,
+/// and ordered reasoning efforts consumed by `/v1/models`. The lists are compared in full so a
+/// missing modality or a reordered effort cannot hide behind a count or a containment check.
+#[test]
+fn b_every_row_pins_catalog_metadata() {
+    // The tuple shape mirrors ClientSpec's three catalog fields; each expected row names its id.
+    type MetadataRow = (
+        &'static str,
+        u32,
+        &'static [&'static str],
+        &'static [&'static str],
+    );
+
+    let mut actual = clients::CLIENTS
+        .iter()
+        .map(|row| {
+            (
+                row.id,
+                row.context_length,
+                row.input_modalities,
+                row.supported_efforts,
+            )
+        })
+        .collect::<Vec<MetadataRow>>();
+    actual.sort_by_key(|row| row.0);
+
+    // These are the catalog metadata values, highest-priority reasoning effort first where the
+    // upstream schema defines that order. Keep all 25 rows explicit: the table is the contract.
+    let mut expected: Vec<MetadataRow> = vec![
+        (
+            "local/basalt",
+            524288,
+            &["text", "image", "video"],
+            &["xhigh", "medium", "low", "none"],
+        ),
+        (
+            "local/mistral",
+            524288,
+            &["text", "image", "video"],
+            &["max", "high", "low"],
+        ),
+        (
+            "local/muse",
+            524288,
+            &["text", "image", "video"],
+            &["xhigh", "medium", "low", "none"],
+        ),
+        (
+            "local/qwen",
+            524288,
+            &["text", "image", "video"],
+            &["xhigh", "medium", "low", "none"],
+        ),
+        (
+            "local/strata",
+            524288,
+            &["text"],
+            &["xhigh", "medium", "low", "none"],
+        ),
+        (
+            "nvidia/deepseek-v4-flash",
+            1048576,
+            &["text"],
+            &["max", "high", "low"],
+        ),
+        (
+            "nvidia/ds4-flash",
+            1048576,
+            &["text", "image"],
+            &["max", "high", "low"],
+        ),
+        (
+            "nvidia/glm-5.3",
+            1048576,
+            &["text", "image"],
+            &["max", "high", "low"],
+        ),
+        (
+            "nvidia/kimi-k3",
+            1048576,
+            &["text", "image"],
+            &["max", "high", "low"],
+        ),
+        (
+            "open-router/glm-5.3-flash",
+            1048576,
+            &["text", "image", "video"],
+            &["max", "high", "low"],
+        ),
+        (
+            "sail/ds4-flash",
+            1048576,
+            &["text", "image"],
+            &["max", "xhigh", "high", "medium", "low", "minimal", "none"],
+        ),
+        (
+            "sail/glm5",
+            1048576,
+            &["text"],
+            &["max", "xhigh", "high", "medium", "low", "minimal"],
+        ),
+        (
+            "sail/glm5-flash",
+            512000,
+            &["text", "image"],
+            &["max", "xhigh", "high", "medium", "low", "minimal"],
+        ),
+        (
+            "sail/kimi3",
+            1048576,
+            &["text", "image"],
+            &["max", "xhigh", "high", "medium", "low", "minimal"],
+        ),
+        (
+            "token/ds4-free",
+            262144,
+            &["text", "image"],
+            &["max", "high", "low"],
+        ),
+        ("token/glm-5.3", 1000000, &["text"], &["max", "high", "low"]),
+        (
+            "token/glm-5.3-flash",
+            1048576,
+            &["text", "image", "video"],
+            &["max", "high", "low"],
+        ),
+        (
+            "token/glm5free",
+            1048576,
+            &["text", "image", "video"],
+            &["max", "high", "low"],
+        ),
+        (
+            "vultr/ds4-flash",
+            1048576,
+            &["text", "image", "file"],
+            &["ultra", "max", "xhigh", "high", "medium", "low", "minimal"],
+        ),
+        (
+            "vultr/ds4free",
+            1048576,
+            &["text", "image", "file"],
+            &["ultra", "max", "xhigh", "high", "medium", "low", "minimal"],
+        ),
+        (
+            "vultr/glm-5.3",
+            1048576,
+            &["text", "image", "file"],
+            &["ultra", "max", "xhigh", "high", "medium", "low", "minimal"],
+        ),
+        (
+            "vultr/glm-5.3-flash",
+            1048576,
+            &["text", "image", "file", "video"],
+            &["ultra", "max", "xhigh", "high", "medium", "low", "minimal"],
+        ),
+        (
+            "vultr/kimi3",
+            1048576,
+            &["text", "image", "file"],
+            &["ultra", "max", "xhigh", "high", "medium", "low", "minimal"],
+        ),
+        (
+            "vultr/mimo-2-6",
+            1048576,
+            &["text", "image", "file", "audio", "video"],
+            &["ultra", "max", "xhigh", "high", "medium", "low", "minimal"],
+        ),
+        (
+            "vultr/qfn-free",
+            262144,
+            &["text", "image", "file", "video"],
+            &["ultra", "max", "xhigh", "high", "medium", "low", "minimal"],
+        ),
+    ];
+    expected.sort_by_key(|row| row.0);
+
+    assert_eq!(
+        actual, expected,
+        "every row must expose its exact context, input modalities, and supported efforts"
     );
 }
 

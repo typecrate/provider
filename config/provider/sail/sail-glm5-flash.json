@@ -15,5 +15,7 @@
     },
     "enabled": true,
     "reasoning_effort": "max",
-    "context_length": 262144
+    "context_length": 512000,
+    "input_modalities": ["text", "image"],
+    "supported_efforts": ["max", "xhigh", "high", "medium", "low", "minimal"]
 }

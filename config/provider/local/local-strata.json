@@ -16,5 +16,7 @@
     "enabled": false,
     "reasoning_effort": "xhigh",
     "output_cap": 32768,
-    "context_length": 262144
+    "context_length": 524288,
+    "input_modalities": ["text"],
+    "supported_efforts": ["xhigh", "medium", "low", "none"]
 }

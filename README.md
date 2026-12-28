@@ -587,11 +587,14 @@ Gate order on the two POST surfaces (`serve.rs:723-737`, code `:756-871`):
 Answer shapes:
 
 * `GET /models` → `{"object":"list","data":[…]}`, entries in **registry row order filtered by
-  discoverability, never sorted**, keys `id`,`object`,`created`,`owned_by`,`context_length`
-  (`serve.rs:893-927`; TS `models/service-route.ts:15-48`, the frozen literals `created: 1677610602`
-  `:42`, `owned_by: 'localhost'` `:43`, `context_length: 262144` `:44`). Against the live artifact
-  this answers **18 rows**. `enabled` is deliberately not part of an entry: `isDiscoverable` is a
-  filter, not a field.
+  discoverability, never sorted**, keys `id`,`object`,`created`,`owned_by`,`context_length`,
+  `architecture`,`reasoning` (`serve.rs::models_entry`; TS `models/service-route.ts:15-48`, the frozen
+  literals `created: 1677610602` `:42`, `owned_by: 'localhost'` `:43`). Every entry has
+  `architecture.input_modalities` from the row's declarative list (default `["text"]`). A nonempty
+  `supported_efforts` list adds `reasoning.supported_efforts` and `reasoning.default_effort`, taken
+  from `reasoning_effort` or explicit `null`; an empty list omits `reasoning`. `context_length` stays
+  a top-level per-row value. Against the live artifact this answers **19 rows**. `enabled` is
+  deliberately not part of an entry: `isDiscoverable` is a filter, not a field.
 * `GET /stats` → **JSON only**, `{"models":[…],"totals":{…}}`. Rows are every registry row (no
   hide-unused filter) sorted by id with a code-unit compare (`serve.rs:1001-1032`; TS projects then
   sorts at `private-stats.ts:285` and drops all-zero rows at `:276-284` — see

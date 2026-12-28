@@ -14,5 +14,7 @@
         "output": 4.4
     },
     "enabled": true,
-    "context_length": 262144
+    "context_length": 1000000,
+    "input_modalities": ["text"],
+    "supported_efforts": ["max", "high", "low"]
 }

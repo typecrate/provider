@@ -60,6 +60,15 @@ use typecrate_provider::{
     vault::{Secret, load_from_str},
 };
 
+// Include the build script as a module so its synthetic `ModelConfig` tests run in
+// this integration-test binary. Cargo executes build.rs as a build script, not as a
+// test target; this inclusion exercises default and explicit catalog metadata without
+// adding a fixture row to the forbidden production config tree. The rest of the
+// build-script module is used only by its real build-script entry point.
+#[allow(dead_code)]
+#[path = "../build.rs"]
+mod model_config_build;
+
 /// A credential long enough to trip the redactor (`src/vault.rs:102`) and `sk-`-shaped, so
 /// "no credential value in any diagnostic" is a real test and not a tautology.
 const SECRET: &str = "sk-live-9f3a7c21be4d0000feed";
@@ -2564,6 +2573,8 @@ fn the_row_builders_change_exactly_their_own_field() {
             keyless_header: KeylessHeaderPolicy::SendNone,
             behavior: Behavior::ChatPlain,
             context_length: 262_144,
+            input_modalities: &["text"],
+            supported_efforts: &[],
         },
         "`plain` is the base shape, spelled out once"
     );
@@ -2606,7 +2617,9 @@ fn the_row_builders_change_exactly_their_own_field() {
         .hidden()
         .effort("low")
         .output_cap(OUTPUT_CAP)
-        .without_usage_option();
+        .without_usage_option()
+        .input_modalities(&["text", "image"])
+        .supported_efforts(&["low", "high", "max"]);
 
     assert_eq!(
         shaped,
@@ -2616,9 +2629,11 @@ fn the_row_builders_change_exactly_their_own_field() {
             default_reasoning_effort: Some("low"),
             forced_max_tokens: Some(OUTPUT_CAP),
             requires_usage_option: false,
+            input_modalities: &["text", "image"],
+            supported_efforts: &["low", "high", "max"],
             ..base
         },
-        "pricing, visibility and request shaping are independent axes"
+        "pricing, visibility, request shaping and catalog capabilities are independent axes"
     );
     assert_eq!(base.effort_with_none("low"), {
         ClientSpec {
@@ -2627,4 +2642,25 @@ fn the_row_builders_change_exactly_their_own_field() {
             ..base
         }
     });
+}
+
+#[test]
+fn explicit_generated_catalog_builders_compile_in_a_const_row() {
+    // This is the exact chain shape emitted for an explicit JSON row. Const evaluation
+    // proves the generated nonempty slices have the required `'static` lifetime; the
+    // build-script tests above pin the corresponding source text.
+    const EXPLICIT: ClientSpec = ClientSpec::plain(
+        "test/explicit",
+        "Test",
+        "synthetic",
+        "test",
+        "test_api_keys",
+        "test_api_endpoints",
+    )
+    .input_modalities(&["text", "image"])
+    .supported_efforts(&["low", "high", "max"]);
+
+    assert_eq!(EXPLICIT.input_modalities, &["text", "image"]);
+    assert_eq!(EXPLICIT.supported_efforts, &["low", "high", "max"]);
+    assert_eq!(EXPLICIT.default_reasoning_effort, None);
 }

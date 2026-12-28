@@ -10,7 +10,7 @@
 //! |----------------------|-----------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 //! | [`chat_completions`] | `POST /providers/private/v1/chat/completions` | `runtime/endpoint/provider/private/chat-completion/{service-route.ts,private-chat-completion.ts}` - the id lookup and its 404 (`:75-83`), the pinned-model swap (`:91`), the streaming branch (`:101-193`), the frame sequence `data: <json>` then `data: [DONE]` (`:161-186`), the relay label captured at the response head (`:106-130`), the request log line (`:49-61`), the non-streaming branch (`:201-225`) |
 //! | [`responses`]        | `POST /providers/private/v1/responses`        | `runtime/endpoint/provider/private/responses/{service-route.ts,private-responses.ts}` - the local model gate (`:70-83`), `toResponsesStream` (`:56-65`), the 404 failover loop and its terminal condition (`:106-121`, `:133-147`) |
-//! | [`models`]           | `GET /providers/private/v1/models`            | `runtime/endpoint/provider/private/models/service-route.ts:15-48` - the `{object:"list", data:[…]}` envelope and its literals (`created: 1677610602`, `owned_by: "localhost"`, `context_length: 262_144`), the `isDiscoverable` filter, the order-preserving projection |
+//! | [`models`]           | `GET /providers/private/v1/models`            | `runtime/endpoint/provider/private/models/service-route.ts:15-48` - the `{object:"list", data:[…]}` envelope and its literals (`created: 1677610602`, `owned_by: "localhost"`), the row's `context_length`, OpenRouter-style `architecture.input_modalities` / `reasoning`, the `isDiscoverable` filter, and the order-preserving projection |
 //! | [`stats`]            | `GET` + `POST /providers/private/v1/stats`    | `runtime/endpoint/provider/private/stats/{service-route.ts,private-stats.ts}` - `collectStats` (`:197-341`, the row shape and the `totals` roll-up) and `privateStatsReset` (`:1063-1090`, the `?id=` reset and its three status codes) |
 //! | [`monitor`]          | `GET /providers/private/v1/monitor`           | NONE - a port ADDITION (the `@loadscript/provider` UI's traffic monitor). No TypeScript surface answers a traffic stream; the ring, the entry shape and the SSE dialect are this crate's own contract, owned by [`crate::monitor`]. It captures the two POST surfaces' traffic as a side effect of serving them (see the capture rules in [`crate::monitor`]) and needs no vault readiness to stream. |
 //!
@@ -1418,8 +1418,9 @@ fn monitor_surface(endpoint: &'static str) -> &'static str {
 ///
 /// The envelope, the literals, the discoverability filter and the ORDER are the contract
 /// (`models/service-route.ts:15-48`): `data` is the registry in row order, filtered, never sorted,
-/// and every entry is the OpenAI model object. `enabled` is deliberately NOT part of an entry - the
-/// entry shape stays the OpenAI one, which is why `isDiscoverable` is a filter and not a field.
+/// and every entry is the OpenAI model object plus row-declared OpenRouter-style capability
+/// metadata. `enabled` is deliberately NOT part of an entry - discoverability remains a filter,
+/// not a field.
 pub async fn models(state: &ServeState, request: Request) -> Response {
     if request.method() != Method::GET {
         return error(StatusCode::BAD_REQUEST, HANDLER_NOT_FOUND);
@@ -1446,13 +1447,16 @@ pub async fn models(state: &ServeState, request: Request) -> Response {
     json(StatusCode::OK, Value::Object(envelope))
 }
 
-/// One catalog entry, in the order the TypeScript writes it: `id`, `object`, `created`, `owned_by`,
-/// `context_length`.
+/// One catalog entry: the original OpenAI keys, then OpenRouter-style `architecture`
+/// and `reasoning` metadata declared by the row.
 ///
-/// `context_length` comes from the ROW rather than from a second literal, and the two agree for every
-/// live row: [`crate::client::DEFAULT_CONTEXT_LENGTH`] is the same `262_144`
-/// `models/service-route.ts:44` hard-codes.
+/// `context_length` remains the row's top-level projection. Capabilities never alter
+/// that value or the request-injection default: `architecture.input_modalities` comes
+/// from `input_modalities`, while a nonempty `supported_efforts` list emits `reasoning`.
+/// Its `default_effort` exposes the existing proxy default, or explicit `null` when the
+/// row declares efforts but no default. Empty efforts omit `reasoning` entirely.
 fn models_entry(client: &ModelClient) -> Value {
+    let spec = client.spec();
     let mut entry = Map::new();
     entry.insert("id".to_owned(), Value::from(client.id()));
     entry.insert("object".to_owned(), Value::from("model"));
@@ -1460,10 +1464,39 @@ fn models_entry(client: &ModelClient) -> Value {
     entry.insert("owned_by".to_owned(), Value::from(MODEL_OWNED_BY));
     entry.insert(
         "context_length".to_owned(),
-        Value::from(u64::from(client.spec().context_length)),
+        Value::from(u64::from(spec.context_length)),
     );
 
+    // Architecture is always present; `plain` supplies the backward-compatible
+    // text-only default and generated rows always render their declared list.
+    let mut architecture = Map::new();
+    architecture.insert(
+        "input_modalities".to_owned(),
+        model_string_array(spec.input_modalities),
+    );
+    entry.insert("architecture".to_owned(), Value::Object(architecture));
+
+    if !spec.supported_efforts.is_empty() {
+        let mut reasoning = Map::new();
+        reasoning.insert(
+            "supported_efforts".to_owned(),
+            model_string_array(spec.supported_efforts),
+        );
+        reasoning.insert(
+            "default_effort".to_owned(),
+            spec.default_reasoning_effort
+                .map(Value::from)
+                .unwrap_or(Value::Null),
+        );
+        entry.insert("reasoning".to_owned(), Value::Object(reasoning));
+    }
+
     Value::Object(entry)
+}
+
+/// Converts a static row metadata slice to the JSON array used by both catalog objects.
+fn model_string_array(values: &[&str]) -> Value {
+    Value::Array(values.iter().map(|value| Value::from(*value)).collect())
 }
 
 // ---------------------------------------------------------------------------

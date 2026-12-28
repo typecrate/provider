@@ -365,6 +365,10 @@ struct Row {
     provider: &'static str,
     credential: Credential,
     pricing: Pricing,
+    context_length: u32,
+    input_modalities: &'static [&'static str],
+    supported_efforts: &'static [&'static str],
+    default_reasoning_effort: Option<&'static str>,
 }
 
 impl Row {
@@ -383,6 +387,12 @@ impl Row {
                 cache_write: 0.0,
                 output: 2_000.0,
             },
+            // Synthetic rows default to the same catalog metadata as a config row
+            // that omits the new optional JSON fields.
+            context_length: 262_144,
+            input_modalities: &["text"],
+            supported_efforts: &[],
+            default_reasoning_effort: None,
         }
     }
 
@@ -417,7 +427,13 @@ fn client_for(row: &Row, address: &str) -> ModelClient {
         "test",
         "test_api_keys",
         "test_api_endpoints",
-    );
+    )
+    .context_length(row.context_length)
+    .input_modalities(row.input_modalities)
+    .supported_efforts(row.supported_efforts);
+    if let Some(default) = row.default_reasoning_effort {
+        spec = spec.effort(default);
+    }
     spec.pricing = row.pricing;
 
     let target = Target::new(
@@ -2190,9 +2206,9 @@ async fn a_streamed_responses_answer_terminates_the_same_way_as_a_chat_answer() 
 async fn the_model_list_is_the_openai_envelope_and_hides_placeholder_rows() {
     // The projection is `models/service-route.ts`: `{ object: 'list', data: [...] }` in that key order,
     // `data` = the registry in ROW order filtered by `isDiscoverable` with no sort anywhere, and each entry
-    // the OpenAI model object with the frozen `created` and `owned_by` literals. `enabled` is deliberately
-    // not a field: the entry shape stays the OpenAI one, which is why discoverability is a filter and not
-    // a column.
+    // the OpenAI model object with the frozen `created` and `owned_by` literals, followed by the row's
+    // declared architecture metadata. `enabled` is deliberately not a field: discoverability is a filter,
+    // not a column.
     let provider = Provider::start(
         &[
             Row::visible("test/alpha", "upstream/alpha"),
@@ -2225,10 +2241,17 @@ async fn the_model_list_is_the_openai_envelope_and_hides_placeholder_rows() {
         "the placeholder row is filtered out, and filtering never reorders the survivors"
     );
 
-    // One entry, field for field and in the TypeScript's key order.
+    // One entry, field for field: the original OpenAI keys keep their order, then architecture.
     assert_eq!(
         keys_of(&data[0]),
-        vec!["id", "object", "created", "owned_by", "context_length"]
+        vec![
+            "id",
+            "object",
+            "created",
+            "owned_by",
+            "context_length",
+            "architecture",
+        ]
     );
     assert_eq!(
         data[0],
@@ -2238,8 +2261,9 @@ async fn the_model_list_is_the_openai_envelope_and_hides_placeholder_rows() {
             "created": MODEL_CREATED_EPOCH,
             "owned_by": MODEL_OWNED_BY,
             "context_length": 262_144,
+            "architecture": { "input_modalities": ["text"] },
         }),
-        "the frozen literals of `models/service-route.ts`, and the row's own context length"
+        "the frozen literals of `models/service-route.ts`, the row's own context length, and the text-only default"
     );
     assert_eq!(MODEL_CREATED_EPOCH, 1_677_610_602);
     assert_eq!(MODEL_OWNED_BY, "localhost");
@@ -2262,6 +2286,77 @@ async fn the_model_list_is_the_openai_envelope_and_hides_placeholder_rows() {
         1,
         "only the hidden row's successful round trip dialled"
     );
+}
+
+#[tokio::test]
+async fn the_model_list_projects_declared_architecture_and_reasoning() {
+    // These are synthetic capabilities, not claims about any production model. The
+    // first row also uses a non-default context length to keep the top-level projection
+    // anchored to its own row while the new nested objects are added around it.
+    let rows = [
+        Row {
+            context_length: 131_072,
+            input_modalities: &["text", "image"],
+            supported_efforts: &["low", "high", "max"],
+            default_reasoning_effort: Some("max"),
+            ..Row::visible("test/reasoning", "upstream/reasoning")
+        },
+        Row {
+            supported_efforts: &["minimal"],
+            ..Row::visible("test/no-default", "upstream/no-default")
+        },
+        Row {
+            // A request-injection default alone must not fabricate a reasoning object.
+            default_reasoning_effort: Some("high"),
+            ..Row::visible("test/plain", "upstream/plain")
+        },
+    ];
+    let provider = Provider::start(&rows, vec![]).await;
+
+    let answer = provider.get(MODELS_ROUTE).await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(
+        answer.json(),
+        json!({
+            "object": "list",
+            "data": [
+                {
+                    "id": "test/reasoning",
+                    "object": "model",
+                    "created": MODEL_CREATED_EPOCH,
+                    "owned_by": MODEL_OWNED_BY,
+                    "context_length": 131_072,
+                    "architecture": { "input_modalities": ["text", "image"] },
+                    "reasoning": {
+                        "supported_efforts": ["low", "high", "max"],
+                        "default_effort": "max"
+                    }
+                },
+                {
+                    "id": "test/no-default",
+                    "object": "model",
+                    "created": MODEL_CREATED_EPOCH,
+                    "owned_by": MODEL_OWNED_BY,
+                    "context_length": 262_144,
+                    "architecture": { "input_modalities": ["text"] },
+                    "reasoning": {
+                        "supported_efforts": ["minimal"],
+                        "default_effort": null
+                    }
+                },
+                {
+                    "id": "test/plain",
+                    "object": "model",
+                    "created": MODEL_CREATED_EPOCH,
+                    "owned_by": MODEL_OWNED_BY,
+                    "context_length": 262_144,
+                    "architecture": { "input_modalities": ["text"] }
+                }
+            ]
+        })
+    );
+    assert_eq!(provider.served_count(), 0, "the catalog remains read-only");
 }
 
 // ---------------------------------------------------------------------------

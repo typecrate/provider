@@ -14,8 +14,10 @@
 //!
 //! Identity (`id`, `provider`, `model`), the vault REFERENCES (`vault.vendor`,
 //! `vault.credential_slot`, `vault.endpoint_slot`), the request `behavior`,
-//! pricing, visibility, and the request-shaping knobs (`reasoning_effort`,
-//! `output_cap`, `usage_option`, `context_length`).
+//! pricing, visibility, request-shaping knobs (`reasoning_effort`, `output_cap`,
+//! `usage_option`), and catalog metadata (`context_length`, `input_modalities`,
+//! `supported_efforts`). The last two declare OpenRouter-style capabilities without
+//! inventing them from the model id.
 //!
 //! **No credentials and no endpoint values.** The slots name entries in
 //! `config/vault/generated/agentic-provider.json`; `src/vault.rs` resolves their
@@ -156,6 +158,25 @@ impl ClientSpec {
     #[must_use]
     pub const fn context_length(mut self, length: u32) -> Self {
         self.context_length = length;
+
+        self
+    }
+
+    /// Declares the exact input modalities `/models` publishes under `architecture`.
+    /// `build.rs` always renders this builder, including the text-only default.
+    #[must_use]
+    pub const fn input_modalities(mut self, modalities: &'static [&'static str]) -> Self {
+        self.input_modalities = modalities;
+
+        self
+    }
+
+    /// Declares the reasoning efforts `/models` publishes under `reasoning`.
+    /// An empty slice suppresses that object even when `effort` configured a request
+    /// default, because a request default alone does not declare reasoning capability.
+    #[must_use]
+    pub const fn supported_efforts(mut self, efforts: &'static [&'static str]) -> Self {
+        self.supported_efforts = efforts;
 
         self
     }

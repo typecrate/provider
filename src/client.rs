@@ -311,11 +311,11 @@ impl Behavior {
 
 /// One served model, declared.
 ///
-/// Every field is one the TypeScript expresses as a subclass override, and the
-/// mapping is one-to-one (`model-class.ts` field declarations plus the per-family
-/// `create()` bodies). Strings are `&'static str` because a row is a compile-time
-/// constant, which is also what keeps the registry's ordering guarantee cheap: no
-/// allocation per row, nothing to re-sort.
+/// Request fields map one-to-one to TypeScript subclass overrides (`model-class.ts`
+/// field declarations plus the per-family `create()` bodies). The catalog capability
+/// slices are declarative OpenRouter-style additions. Strings and slices are static
+/// because a row is a compile-time constant, which also keeps registry ordering cheap:
+/// no allocation per row, nothing to re-sort.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ClientSpec {
     /// The routing and catalog id, `${provider}/${base_model}` (`readonly id`).
@@ -374,16 +374,24 @@ pub struct ClientSpec {
     pub keyless_header: KeylessHeaderPolicy,
     /// The request shape and failover axis.
     pub behavior: Behavior,
-    /// The context length the catalog advertises (`262144` for every live row, the
-    /// constant `local-strata.ts:49` and `local-basalt.ts:49` derive
-    /// `max_tokens` from).
+    /// The context length the catalog advertises. Rows with omitted or unspecified
+    /// configuration fall back to [`DEFAULT_CONTEXT_LENGTH`]; declarative rows can
+    /// override it with their own value.
     pub context_length: u32,
+    /// Input modalities advertised by `/models` as `architecture.input_modalities`.
+    /// Text-only is the backward-compatible default; config rows declare additional
+    /// modalities explicitly instead of inferring them from the upstream model name.
+    pub input_modalities: &'static [&'static str],
+    /// Reasoning efforts advertised by `/models` as `reasoning.supported_efforts`.
+    /// An empty slice omits the whole `reasoning` object; this list is independent of
+    /// the singular request-injection default in [`Self::default_reasoning_effort`].
+    pub supported_efforts: &'static [&'static str],
 }
 
 impl ClientSpec {
     /// A row that speaks Chat Completions against one fixed upstream, the shape
     /// most rows use. Named constructor so a row in `crate::clients` reads as
-    /// intent rather than as a struct literal with fourteen fields.
+    /// intent rather than as an exhaustive struct literal.
     #[must_use]
     pub const fn plain(
         id: &'static str,
@@ -409,6 +417,10 @@ impl ClientSpec {
             keyless_header: KeylessHeaderPolicy::SendNone,
             behavior: Behavior::ChatPlain,
             context_length: DEFAULT_CONTEXT_LENGTH,
+            // Existing config rows omit catalog capabilities, so preserve a text-only
+            // architecture and omit reasoning until they declare supported efforts.
+            input_modalities: &["text"],
+            supported_efforts: &[],
         }
     }
 
@@ -437,10 +449,10 @@ impl ClientSpec {
     }
 }
 
-/// The context length every live row advertises, and the value the TypeScript's
-/// catalog route hard-codes (`runtime/endpoint/provider/private/models/
-/// service-route.ts`, `context_length: 262_144`) - the same number
-/// `local-strata.ts:49` divides by eight to get its output limit.
+/// Fallback context length when a row's configuration omits or leaves it unspecified,
+/// matching the value the TypeScript's catalog route hard-codes
+/// (`runtime/endpoint/provider/private/models/service-route.ts`, `context_length: 262_144`) -
+/// the same number `local-strata.ts:49` divides by eight to get its output limit.
 pub const DEFAULT_CONTEXT_LENGTH: u32 = 262_144;
 
 /// The endpoint one request actually dialled, captured from the pin that request set.

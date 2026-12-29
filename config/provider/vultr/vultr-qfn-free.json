@@ -14,7 +14,7 @@
         "output": 0
     },
     "enabled": true,
-    "reasoning_effort": "high",
+    "reasoning_effort": "xhigh",
     "context_length": 262144,
     "input_modalities": ["text", "image", "file", "video"],
     "supported_efforts": ["ultra", "max", "xhigh", "high", "medium", "low", "minimal"]

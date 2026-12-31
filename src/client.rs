@@ -41,7 +41,7 @@
 //!      the payload), then `requestTotal += 1` (`:708`);
 //!   2. the payload is rewritten (`withModel` + the provider's own `create()`
 //!      rewrites - see [`ModelClient::rewrite`]);
-//!   3. the request is issued, and the 404 failover loop that the TypeScript hides
+//!   3. the request is issued, and the pre-stream failover loop that the TypeScript hides
 //!      inside its `fetch` wrapper (`model-class.ts:588-619`, the loop body at
 //!      `:593-618`, the default handler at `:634-635`) runs here;
 //!   4. one clock read settles the elapsed span, the output usage, and (for a
@@ -96,8 +96,9 @@
 //! endpoint is skipped unverified at any level of concurrency. Concurrent requests DO walk in
 //! lockstep and dial the same relays - the price of the invariant, and cheaper than the alternative,
 //! which was spreading across endpoints nobody had dialled. Verification is the real dial's verdict:
-//! this port adds no pre-flight health probe, and the 404-only trigger, the retry budgets and the
-//! accounting are untouched.
+//! this port adds no pre-flight health probe, and the 404 endpoint-walk trigger, the retry budgets
+//! and the accounting are untouched. A 402 never enters this walk: it rotates only the credential
+//! cursor, independently of the row's [`Behavior`].
 //!
 //! On exhaustion the TypeScript route turns the still-404 response into
 //! `Service unavailable: all base URLs are exhausted (404 Not Found).` - the
@@ -113,6 +114,14 @@
 //! shifts the pool head away and returns the NEW head, so every rotation moves to
 //! a fresh key, and the pool drains after `len` rotations. The former second shape
 //! (re-send the entry that was shifted off) left with the family that encoded it.
+//!
+//! ## The default 402 credential rotation
+//!
+//! A pre-stream `402 Payment Required` advances the same forward-only credential cursor for EVERY
+//! keyed row, including rows whose 404 behavior refuses rotation. It never advances or verifies an
+//! endpoint. Exhaustion returns the original 402 and does NOT set the sticky `drained` flag; that
+//! flag remains specific to 404 exhaustion of [`Behavior::ChatCredentialDrain`]. Keyless rows have
+//! an empty credential pool, so their 402 cannot rotate and surfaces unchanged.
 //!
 //! ## Credential pools are per client, not per family
 //!
@@ -241,7 +250,7 @@ impl RoutingVendor {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Behavior {
     /// OpenAI-compatible Chat Completions against one fixed upstream, with a real
-    /// credential and NO failover (`switchBaseUrl` returns false - every
+    /// credential and NO 404 failover (`switchBaseUrl` returns false - every
     /// `vultr/*.ts`, `sail/*.ts`, `token/*.ts`, and
     /// `open-router-glm-5-3-flash.ts`).
     ChatPlain,
@@ -259,7 +268,8 @@ pub enum Behavior {
     ChatKeylessRelay,
     /// Chat Completions against one fixed upstream whose CREDENTIAL pool rotates on
     /// a 404 (`nvidia/*`): every rotation shifts the failed head away and serves
-    /// the NEW head (`nvidia-glm5-flash.ts:13-18`), until the pool drains.
+    /// the NEW head (`nvidia-glm5-flash.ts:13-18`), until the pool drains. A 402 rotates for every
+    /// keyed behavior, but exhaustion does not set this behavior's sticky `drained` flag.
     ChatCredentialDrain,
     /// The `StandardClient` base `create()` verbatim: the body is model-clamped and
     /// forwarded to the native Responses API untouched (`model-class.ts:922-924`).
@@ -833,8 +843,8 @@ impl ModelClient {
         self.dispatch(&payload, signal, prefill, started).await
     }
 
-    /// STEP 3: send, and walk the endpoint pool on a 404 until this request's failover axis is
-    /// exhausted.
+    /// STEP 3: send, walk the endpoint pool on a 404, and advance the credential pool on a 402 until
+    /// this request's applicable failover axis is exhausted.
     ///
     /// The walk is REQUEST state from the first line to the last: `position` is resolved once from the
     /// shared verified-prefix head and then owned by this future, and every attempt carries the entry
@@ -907,19 +917,27 @@ impl ModelClient {
             let answer = match self.inner.transport.post(path, payload, options).await {
                 Ok(answer) => answer,
                 Err(failure) => {
-                    // A 404 is the failover trigger (`model-class.ts:634-636`: the default
-                    // 404 handler IS `this.switchBaseUrl()`). Anything else - 429 after the
-                    // transport's own budget, a timeout, a dead socket - settles here and
-                    // propagates untouched, exactly as the TypeScript re-throws the original
-                    // error object (`model-class.ts:716-720`).
-                    let rotated = match (walks_endpoints, position.as_mut()) {
-                        (true, Some(position)) => {
-                            failure.is_not_found() && self.advance_walk(position)
+                    // A 404 keeps its behavior-specific failover trigger (`model-class.ts:634-636`:
+                    // the default handler IS `this.switchBaseUrl()`). A pre-stream 402 instead advances
+                    // ONLY the shared credential cursor for API-key-backed rows. Call the transport
+                    // directly: `switch_base_url()` is the 404 seam, and the client's draining wrapper
+                    // would set the sticky `drained` flag when a 402 exhausts the pool. The credential
+                    // guards short-circuit for keyless rows - even a manually assembled relay with a
+                    // non-empty pool - so neither rotation helper runs and the original 402 surfaces.
+                    let rotated = if failure.is_payment_required() {
+                        self.inner.spec.credential_slot.is_some()
+                            && !matches!(self.inner.spec.behavior, Behavior::ChatKeylessRelay)
+                            && self.inner.transport.rotate_credential().is_some()
+                    } else {
+                        match (walks_endpoints, position.as_mut()) {
+                            (true, Some(position)) => {
+                                failure.is_not_found() && self.advance_walk(position)
+                            }
+                            // The credential axis keeps the TypeScript's shared-cursor flow untouched.
+                            (false, _) => failure.is_not_found() && self.switch_base_url(),
+                            // An empty pool: there was nothing to walk, so there is nothing to advance.
+                            (true, None) => false,
                         }
-                        // The credential axis keeps the TypeScript's shared-cursor flow untouched.
-                        (false, _) => failure.is_not_found() && self.switch_base_url(),
-                        // An empty pool: there was nothing to walk, so there is nothing to advance.
-                        (true, None) => false,
                     };
 
                     if !rotated {
@@ -1001,10 +1019,10 @@ impl ModelClient {
     ///
     /// `false` means the row's failover axis is exhausted, which the route turns
     /// into a 503. The three shapes:
-    ///   * no failover at all for `ChatPlain` / `ChatRouted` /
-    ///     `ResponsesPassthrough` - the TypeScript's `override switchBaseUrl()
-    ///     { return false }` in every `merge`, `vultr`, `sail`, `token`, and
-    ///     `open-router` file;
+    ///   * no 404 failover for `ChatPlain` / `ChatRouted` / `ResponsesPassthrough` - the
+    ///     TypeScript's `override switchBaseUrl() { return false }` in every `merge`, `vultr`,
+    ///     `sail`, `token`, and `open-router` file (their default 402 rotation is handled separately
+    ///     by [`ModelClient::dispatch`]);
     ///   * endpoint rotation for a keyless relay, logging one line per rotation
     ///     exactly as `local-strata.ts:250,258` and `local-basalt.ts:238,249` do;
     ///   * credential rotation for a draining row, which SETS `drained` when the

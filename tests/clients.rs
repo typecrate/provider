@@ -1444,6 +1444,247 @@ async fn a_plain_row_never_rotates() {
     assert_eq!(counters.consecutive_failures, 1);
 }
 
+/// A pre-stream 402 rotates the credential pool even for a `ChatPlain` row: its 404-only
+/// `switch_base_url()` refusal must not suppress the default 402 failover.
+#[tokio::test]
+async fn a_plain_row_rotates_to_the_next_credential_on_402() {
+    let (address, upstream) = provider(vec![
+        Reply::Error(
+            StatusCode::PAYMENT_REQUIRED,
+            json!({ "error": { "message": "first key payment required" } }),
+        ),
+        Reply::Json(StatusCode::OK, completion(7)),
+    ])
+    .await;
+
+    let client = client_with_pool(row("vultr/glm-5.3"), &address, keyed(&["k1", "k2"]));
+
+    let answer = ok_json(&client, &json!({ "model": "x", "stream": false })).await;
+
+    assert_eq!(answer, completion(7));
+    assert_eq!(upstream.attempts(), 2, "one 402 rotation and one success");
+    assert_eq!(
+        upstream.authorizations(),
+        vec!["Bearer k1", "Bearer k2"],
+        "the next pool entry is used in order"
+    );
+
+    let counters = counters_of(&client);
+    assert_eq!(counters.request_total, 1);
+    assert_eq!(counters.attempt_total, 2);
+    assert_eq!(counters.consecutive_failures, 0);
+}
+
+/// Two keys bound the walk: every key is tried once, the final 402 propagates, and the cursor never
+/// wraps to the first key.
+#[tokio::test]
+async fn a_plain_row_stops_at_402_pool_exhaustion() {
+    let payment_required = |message: &str| {
+        Reply::Error(
+            StatusCode::PAYMENT_REQUIRED,
+            json!({ "error": { "message": message } }),
+        )
+    };
+    let (address, upstream) = provider(vec![
+        payment_required("first key payment required"),
+        payment_required("second key payment required"),
+    ])
+    .await;
+
+    let client = client_with_pool(row("token/glm-5.3"), &address, keyed(&["k1", "k2"]));
+
+    let failure = client
+        .create(&json!({ "model": "x", "stream": false }))
+        .await
+        .expect_err("both credentials answer 402");
+
+    assert_eq!(failure.status(), Some(StatusCode::PAYMENT_REQUIRED));
+    assert_eq!(failure.message(), "402 second key payment required");
+    assert_eq!(
+        upstream.attempts(),
+        2,
+        "no attempt beyond the pool and no wrap"
+    );
+    assert_eq!(upstream.authorizations(), vec!["Bearer k1", "Bearer k2"]);
+
+    let counters = counters_of(&client);
+    assert_eq!(counters.request_total, 1);
+    assert_eq!(counters.attempt_total, 2);
+    assert_eq!(counters.consecutive_failures, 1);
+}
+
+/// A single API key has no next pool slot. The scripted 200 proves that no retry occurred: the
+/// original 402 must surface after exactly one attempt with the only credential.
+#[tokio::test]
+async fn a_single_keyed_row_does_not_retry_402() {
+    let (address, upstream) = provider(vec![
+        Reply::Error(
+            StatusCode::PAYMENT_REQUIRED,
+            json!({ "error": { "message": "only key payment required" } }),
+        ),
+        Reply::Json(StatusCode::OK, completion(9)),
+    ])
+    .await;
+
+    let client = client_with_pool(row("vultr/glm-5.3"), &address, keyed(&["only"]));
+
+    let failure = client
+        .create(&json!({ "model": "x", "stream": false }))
+        .await
+        .expect_err("the only credential answers 402");
+
+    assert_eq!(failure.status(), Some(StatusCode::PAYMENT_REQUIRED));
+    assert_eq!(failure.message(), "402 only key payment required");
+    assert_eq!(upstream.attempts(), 1, "no second attempt or retry");
+    assert_eq!(upstream.authorizations(), vec!["Bearer only"]);
+
+    let counters = counters_of(&client);
+    assert_eq!(counters.request_total, 1);
+    assert_eq!(counters.attempt_total, 1);
+    assert_eq!(counters.consecutive_failures, 1);
+}
+
+/// The 404 credential-drain behavior also rotates on 402, but 402 exhaustion must not set the sticky
+/// `drained` flag. Discoverability is the observable half of that flag.
+#[tokio::test]
+async fn a_draining_row_rotates_on_402_without_draining_at_exhaustion() {
+    let payment_required = |message: &str| {
+        Reply::Error(
+            StatusCode::PAYMENT_REQUIRED,
+            json!({ "error": { "message": message } }),
+        )
+    };
+    let (address, upstream) = provider(vec![
+        payment_required("first drain key payment required"),
+        payment_required("second drain key payment required"),
+    ])
+    .await;
+
+    let client = client_with_pool(
+        row("nvidia/glm-5.3").drained(),
+        &address,
+        keyed(&["k1", "k2"]),
+    );
+
+    let failure = client
+        .create(&json!({ "model": "x", "stream": false }))
+        .await
+        .expect_err("both drain keys answer 402");
+
+    assert_eq!(failure.status(), Some(StatusCode::PAYMENT_REQUIRED));
+    assert_eq!(
+        upstream.authorizations(),
+        vec!["Bearer k1", "Bearer k2"],
+        "402 uses the credential axis for the draining behavior too"
+    );
+    assert_eq!(upstream.attempts(), 2);
+    assert!(
+        client.is_discoverable(),
+        "402 exhaustion leaves the 404-only sticky drained flag unset"
+    );
+}
+
+/// A keyless relay has no credential to advance. Its 402 therefore surfaces immediately and must not
+/// enter the 404 endpoint walk or publish a verification.
+#[tokio::test]
+async fn a_relay_row_does_not_walk_endpoints_on_402() {
+    let (address, upstream) = provider(vec![Reply::Error(
+        StatusCode::PAYMENT_REQUIRED,
+        json!({ "error": { "message": "relay payment required" } }),
+    )])
+    .await;
+
+    let (client, transport) = relay_row(
+        row("local/strata").keyless_relay(),
+        &address,
+        &["relay-a", "relay-b"],
+    );
+
+    let failure = client
+        .create(&json!({ "model": "x", "stream": false }))
+        .await
+        .expect_err("the keyless relay answers 402");
+
+    assert_eq!(failure.status(), Some(StatusCode::PAYMENT_REQUIRED));
+    assert_eq!(upstream.attempts(), 1);
+    assert_eq!(
+        upstream
+            .seen()
+            .into_iter()
+            .map(|attempt| attempt.path)
+            .collect::<Vec<String>>(),
+        vec!["/relay-a/v1/chat/completions"]
+    );
+    assert_eq!(upstream.authorizations(), vec!["<none>"]);
+    assert_eq!(
+        transport.endpoint_head(),
+        0,
+        "402 does not verify or advance an endpoint"
+    );
+}
+
+/// Registry-built relays receive an empty pool, but the `ModelClient::new` seam does not. A manually
+/// assembled `ChatKeylessRelay` with two keyless entries must still treat 402 as terminal: the row is
+/// keyless even though its manually supplied pool is non-empty. The scripted 200 makes the old
+/// credential-rotation behavior fail this test by returning success on a second attempt.
+#[tokio::test]
+async fn a_manually_pooled_keyless_relay_does_not_rotate_on_402() {
+    let (address, upstream) = provider(vec![
+        Reply::Error(
+            StatusCode::PAYMENT_REQUIRED,
+            json!({ "error": { "message": "pooled relay payment required" } }),
+        ),
+        Reply::Json(StatusCode::OK, completion(8)),
+    ])
+    .await;
+
+    let spec = row("local/strata").keyless_relay();
+    let endpoints = ["relay-a", "relay-b"]
+        .iter()
+        .map(|name| Endpoint::labeled(&format!("http://{address}/{name}"), name))
+        .collect();
+    let target = Target::new(
+        endpoints,
+        vec![Credential::keyless(), Credential::keyless()],
+    )
+    .keyless(spec.credential_slot.is_none())
+    .keyless_header(spec.keyless_header);
+    let transport = Transport::with_http_client(target, Policy::standard(), http_client());
+    let client = ModelClient::new(spec, transport.clone());
+
+    assert_eq!(transport.credential_index(), Some(0));
+    assert_eq!(transport.endpoint_head(), 0);
+
+    let failure = client
+        .create(&json!({ "model": "x", "stream": false }))
+        .await
+        .expect_err("a keyless relay surfaces its original 402");
+
+    assert_eq!(failure.status(), Some(StatusCode::PAYMENT_REQUIRED));
+    assert_eq!(failure.message(), "402 pooled relay payment required");
+    assert_eq!(upstream.attempts(), 1, "the second key is never used");
+    assert_eq!(upstream.authorizations(), vec!["<none>"]);
+    assert_eq!(
+        upstream
+            .seen()
+            .into_iter()
+            .map(|attempt| attempt.path)
+            .collect::<Vec<String>>(),
+        vec!["/relay-a/v1/chat/completions"]
+    );
+    assert_eq!(
+        transport.credential_index(),
+        Some(0),
+        "402 leaves the manually supplied credential cursor untouched"
+    );
+    assert_eq!(
+        transport.endpoint_head(),
+        0,
+        "402 leaves the endpoint walk head untouched"
+    );
+    assert_eq!(transport.endpoint_index(), Some(0));
+}
+
 /// The relay axis: each 404 dials the NEXT endpoint in pool order, and the row refuses only when
 /// the pool is exhausted (`local-strata.ts:243-261`).
 #[tokio::test]

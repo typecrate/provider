@@ -1235,6 +1235,13 @@ impl TransportError {
         matches!(self, Self::Status { status, .. } if *status == StatusCode::NOT_FOUND)
     }
 
+    /// The credential-rotation verdict for a pre-stream `402 Payment Required`. The transport
+    /// returns this status without an internal retry so the client can claim the next pool slot.
+    #[must_use]
+    pub fn is_payment_required(&self) -> bool {
+        matches!(self, Self::Status { status, .. } if *status == StatusCode::PAYMENT_REQUIRED)
+    }
+
     /// The untrusted, already-redacted text behind the verdict (empty when the upstream sent no
     /// body). The frame builder turns this into the detail half; [`TransportError::message`] is
     /// what a consumer string-matches.

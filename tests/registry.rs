@@ -524,7 +524,7 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             "plain",
             (0.15, 0.15, 0.60),
             true,
-            Some("high"),
+            Some("max"),
             false,
         ),
         row(
@@ -537,7 +537,7 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             "plain",
             (0.0, 0.0, 0.0),
             true,
-            Some("high"),
+            Some("max"),
             false,
         ),
         row(
@@ -615,7 +615,7 @@ fn b_every_row_is_a_declarative_row_and_this_is_the_whole_table() {
             "plain",
             (0.09, 0.006, 0.30),
             true,
-            Some("high"),
+            Some("max"),
             false,
         ),
         row(

@@ -211,6 +211,15 @@ the accounting wrapper sits **outside** the loop, so a request that rotates five
 `transport::EXHAUSTED_BASE_URLS_MESSAGE` (`transport.rs:204`) — which is the text the Responses route
 throws by hand today (`runtime/endpoint/provider/private/responses/private-responses.ts:118`).
 
+**Pre-stream 402 rotates credentials by default.** `TransportError::is_payment_required` and its
+`TransportFailure` delegate identify `StatusCode::PAYMENT_REQUIRED`; the transport returns that verdict
+without an internal retry. `ModelClient::dispatch` calls `Transport::rotate_credential()` directly for
+EVERY keyed row, independently of `Behavior`. This bypasses the 404-only `switch_base_url()` seam and
+the client's draining wrapper, so 402 exhaustion does **not** set the sticky `drained` flag. A next pool
+entry resumes through the existing ledger path; no next entry returns the original 402. A 402 never
+calls `advance_walk`, and a keyless row's empty credential pool simply surfaces the 402. The 404 rules
+above are unchanged.
+
 **What the 2026-11-25 concurrency fix changed, and why the shape is now load-bearing.** Advancing ONE
 shared endpoint cursor by compare-and-swap is correct for one request at a time and wrong for ten:
 every concurrent 404 moved the shared selection one place for itself, so ten requests failing on the
@@ -238,10 +247,10 @@ The invariant, and the price: for every `j < head`, `pool[j]` was PERSONALLY 404
 request, and each request's own dial sequence is contiguous — so no endpoint is skipped unverified at
 any level of concurrency. Concurrent requests consequently walk in **lockstep** and dial the same
 relays; that is accepted deliberately, because spreading across unverified relays *is* the bug.
-Verification is the real dial's verdict: no pre-flight health probe was invented, and the 404-only
-trigger, the retry budgets, the accounting and the credential axis are untouched. The credential axis
-keeps the claim-a-slot cursor `advance` returns (`transport.rs:1827`, handing back the slot it claimed
-rather than a re-read), which is right for a different job: rotating a key takes it out of the pool for
+Verification is the real dial's verdict: no pre-flight health probe was invented, and the 404
+endpoint-verification trigger, retry budgets and accounting are untouched. A 402 rotates only this
+credential axis, which keeps the claim-a-slot cursor `advance` returns (`transport.rs:1827`, handing
+back the slot it claimed rather than a re-read), which is right for a different job: rotating a key takes it out of the pool for
 EVERY caller, so each rotation must hand its caller the slot it claimed.
 
 **Attribution follows the dial, not the process.** `dispatch` builds a `ServedEndpoint`
@@ -289,7 +298,7 @@ the deployed provider surfaces immediately — justified by the TypeScript's own
 is reaped mid cold-start).
 The 3 s pause is injectable (`transport.rs:614-620`) so a test proves the pause happened without
 waiting for it. **Retry behaviour is explicitly not claimed to match the TypeScript**:
-`tests/transport.rs` pins the bounded count, the 404 rotation stop and the never-retried arms
+`tests/transport.rs` pins the bounded count, the 404/402 rotation stops and the never-retried arms
 instead of a parity match, and README's deviation rows `transport.rs:95-110` / `:110-117` state the two
 asymmetries an operator feels.
 
@@ -1015,7 +1024,9 @@ loud, but only at first request.
   (`transport.rs:1483-1498`). Re-introducing a `advance`-style CAS on this axis, or letting the
   transport re-read `current_endpoint()` inside its retry loop, restores the exact race the 2026-11-25
   pass removed: N concurrent 404s skipping N-1 endpoints nobody dialled. The credential axis keeps the
-  CAS on purpose (`transport.rs:1827`) — do not "unify" the two axes.
+  CAS on purpose (`transport.rs:1827`) — do not "unify" the two axes. Default 402 rotation uses this
+  same credential CAS and never calls `verify_endpoint`/`advance_walk`; its exhaustion does not set
+  the 404-only drained flag.
 - The **prompt estimate is over the caller's body**, the request bytes are the rewritten payload
   (`client.rs:39-54`).
 - **`requestTotal` counts rotations once** and counts failures (`accounting.rs:106-111`,

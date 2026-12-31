@@ -854,8 +854,9 @@ pub enum Resume {
 /// A request-side failure plus the ledger behind it.
 ///
 /// The route layer gets everything it needs from this one type: `status()` (its `status ?? 500`),
-/// `kind()`, `message()`, `is_not_found()` (the `is404` gate), `attempted()` (which endpoints were
-/// tried) and `resume()` (whether a rotated re-run may carry the ledger).
+/// `kind()`, `message()`, `is_not_found()` (the `is404` gate), `is_payment_required()` (the credential
+/// rotation gate), `attempted()` (which endpoints were tried) and `resume()` (whether a rotated
+/// re-run may carry the ledger).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransportFailure {
     error: TransportError,
@@ -937,6 +938,13 @@ impl TransportFailure {
     #[must_use]
     pub fn is_not_found(&self) -> bool {
         self.error.is_not_found()
+    }
+
+    /// The failover gate for `402 Payment Required`: rotate the credential pool, never the endpoint
+    /// walk. Like 404, a 402 reaches this layer without consuming the transport's internal retry budget.
+    #[must_use]
+    pub fn is_payment_required(&self) -> bool {
+        self.error.is_payment_required()
     }
 
     /// Whether the budget, not the upstream, ended this request.
@@ -1609,6 +1617,9 @@ impl Transport {
                 return Err(TransportFailure::exhausted(error, state));
             }
 
+            // Every other non-2xx, including 402, is returned WITHOUT an internal retry. The outer
+            // client uses the typed 402 verdict to advance its credential cursor; no key rotation
+            // belongs inside this transport loop.
             if !status.is_success() {
                 return Err(TransportFailure::new(
                     TransportError::Status {

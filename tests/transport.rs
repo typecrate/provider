@@ -896,7 +896,7 @@ async fn the_request_url_is_built_from_the_current_endpoint() {
 }
 
 // ---------------------------------------------------------------------------
-// The failure verdicts: 404 failover, 429 pause, the budget, cancellation
+// The failure verdicts: 404/402 failover, 429 pause, the budget, cancellation
 // ---------------------------------------------------------------------------
 
 /// The 404 gate: `private-responses.ts:25-27` (`is404`) and the handler `model-class.ts:634-636`
@@ -954,6 +954,38 @@ async fn a_404_is_a_typed_failover_verdict_and_is_not_retried() {
 
     // Nothing reached the consumer, so a rotated re-run starts from scratch.
     assert_eq!(failure.resume(), Resume::New);
+}
+
+/// A 402 is also a typed, non-retried verdict. The client, not this transport, owns the credential
+/// rotation that the verdict requests.
+#[tokio::test]
+async fn a_402_is_a_typed_credential_rotation_verdict_and_is_not_retried() {
+    let address = provider(vec![Reply::Json(
+        StatusCode::PAYMENT_REQUIRED,
+        json!({ "error": { "message": "API key payment required" } }),
+    )])
+    .await;
+    let transport = build_transport(&address, TestCredential::Keyed, Duration::from_millis(5));
+
+    let failure = settled(&transport)
+        .await
+        .expect_err("a 402 is a failure, not an answer");
+
+    assert_eq!(
+        ledger(&address).attempts(),
+        1,
+        "402 is not retried internally"
+    );
+    assert!(failure.is_payment_required());
+    assert!(failure.error().is_payment_required());
+    assert!(!failure.is_not_found(), "402 is distinct from the 404 gate");
+    assert_eq!(failure.status(), Some(StatusCode::PAYMENT_REQUIRED));
+    assert_eq!(failure.kind(), FailureKind::UpstreamStatus);
+    assert_eq!(failure.message(), "402 API key payment required");
+    assert!(
+        !failure.retries_exhausted(),
+        "the caller may rotate a credential"
+    );
 }
 
 /// The message half when the upstream sends no body at all (`openai/core/error.js:31-33`).

@@ -363,7 +363,7 @@ struct Row {
     id: &'static str,
     model: &'static str,
     provider: &'static str,
-    credential: Credential,
+    credentials: Vec<Credential>,
     pricing: Pricing,
     context_length: u32,
     input_modalities: &'static [&'static str],
@@ -378,7 +378,7 @@ impl Row {
             id,
             model,
             provider: "Test",
-            credential: Credential::new(&Secret::new(SECRET)),
+            credentials: vec![Credential::new(&Secret::new(SECRET))],
             pricing: Pricing {
                 // Dollars per MILLION tokens. A port that priced the cached replay as fresh input, or
                 // dropped it, moves every figure the stats test asserts.
@@ -396,12 +396,23 @@ impl Row {
         }
     }
 
+    /// An explicit ordered pool for failover tests. The first entry is the initial head and every
+    /// later entry is claimed by a rotation in slice order.
+    fn with_credential_pool(mut self, credentials: &[&str]) -> Self {
+        self.credentials = credentials
+            .iter()
+            .map(|value| Credential::new(&Secret::new(*value)))
+            .collect();
+
+        self
+    }
+
     /// A row whose only credential is a vault PLACEHOLDER: `is_discoverable` is false (the classifier's
     /// `*_PLACEHOLDER` rule, `src/vault.rs:360-362`) while `Registry::find` still resolves it. That
     /// asymmetry is the product's, not this fixture's invention.
     fn hidden(id: &'static str, model: &'static str) -> Self {
         Self {
-            credential: Credential::new(&Secret::new("EXAMPLE_API_KEY_PLACEHOLDER")),
+            credentials: vec![Credential::new(&Secret::new("EXAMPLE_API_KEY_PLACEHOLDER"))],
             ..Self::visible(id, model)
         }
     }
@@ -438,7 +449,7 @@ fn client_for(row: &Row, address: &str) -> ModelClient {
 
     let target = Target::new(
         vec![Endpoint::new(&format!("http://{address}"))],
-        vec![row.credential.clone()],
+        row.credentials.clone(),
     )
     .keyless(spec.credential_slot.is_none())
     .keyless_header(spec.keyless_header);
@@ -1511,6 +1522,79 @@ async fn an_upstream_refusal_before_the_head_is_forwarded_with_its_status_and_me
         1,
         "a refused request is not a rotation or retry trigger"
     );
+}
+
+/// A pre-stream 402 rotates through the route's row pool and the second key's successful document is
+/// returned verbatim. The captured authorization order proves both attempts actually used the pool.
+#[tokio::test]
+async fn a_402_rotates_to_the_next_route_credential_and_succeeds() {
+    let document = settled("upstream/alpha", "after rotation");
+    let provider = Provider::start(
+        &[Row::visible("test/alpha", "upstream/alpha")
+            .with_credential_pool(&["route-k1", "route-k2"])],
+        vec![
+            Reply::Json(
+                402,
+                json!({ "error": { "message": "first route key payment required" } }),
+            ),
+            Reply::Json(200, document.clone()),
+        ],
+    )
+    .await;
+
+    let answer = provider
+        .post(CHAT_COMPLETIONS_ROUTE, chat_body("test/alpha"))
+        .await;
+
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text());
+    assert_eq!(answer.json(), document);
+
+    let served = provider.served();
+    assert_eq!(served.len(), 2);
+    let authorizations = served
+        .iter()
+        .map(|request| request.bearer().unwrap_or("<none>").to_owned())
+        .collect::<Vec<String>>();
+    assert_eq!(authorizations, vec!["Bearer route-k1", "Bearer route-k2"]);
+}
+
+/// When the second key also answers 402, the route forwards that final status and detail without a
+/// third attempt or a wrap to the first key.
+#[tokio::test]
+async fn a_402_pool_exhaustion_is_forwarded_by_the_route() {
+    let provider = Provider::start(
+        &[Row::visible("test/alpha", "upstream/alpha")
+            .with_credential_pool(&["route-k1", "route-k2"])],
+        vec![
+            Reply::Json(
+                402,
+                json!({ "error": { "message": "first route key payment required" } }),
+            ),
+            Reply::Json(
+                402,
+                json!({ "error": { "message": "second route key payment required" } }),
+            ),
+        ],
+    )
+    .await;
+
+    let answer = provider
+        .post(CHAT_COMPLETIONS_ROUTE, chat_body("test/alpha"))
+        .await;
+
+    assert_eq!(answer.status, StatusCode::PAYMENT_REQUIRED);
+    assert_eq!(
+        answer.json(),
+        json!({ "error": "second route key payment required" })
+    );
+
+    let served = provider.served();
+    assert_eq!(served.len(), 2);
+    let authorizations = served
+        .iter()
+        .map(|request| request.bearer().unwrap_or("<none>").to_owned())
+        .collect::<Vec<String>>();
+    assert_eq!(authorizations, vec!["Bearer route-k1", "Bearer route-k2"]);
 }
 
 #[tokio::test]
